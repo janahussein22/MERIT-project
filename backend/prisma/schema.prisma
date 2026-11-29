@@ -1,0 +1,591 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  COMPANY
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BLOCKED
+}
+
+enum Verification {
+  PENDING
+  VERIFIED
+  REJECTED
+  REVOKED
+}
+
+enum JobStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  CLOSED
+}
+
+enum JobType {
+  FULL_TIME
+  PART_TIME
+  INTERNSHIP
+  CONTRACT
+}
+
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+}
+
+enum Stage {
+  APPLIED
+  SHORTLISTED
+  INTERVIEW
+  OFFER
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum InterviewMode {
+  ONLINE
+  ONSITE
+  PHONE
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum PlanStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum SubStatus {
+  ACTIVE
+  TRIAL
+  ENDED
+}
+
+enum AssessStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  PAID
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+model User {
+  id            Int            @id @default(autoincrement())
+  name          String
+  email         String         @unique
+  passwordHash  String
+  role          Role
+  status        UserStatus     @default(ACTIVE)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  candidate     CandidateProfile?
+  membership    CompanyMember?
+  applications  Application[]
+  notifications Notification[]
+  savedJobs     SavedJob[]
+}
+
+model Company {
+  id               Int            @id @default(autoincrement())
+  name             String
+  description      String?        @db.Text
+  website          String?
+  location         String?
+  logoUrl          String?
+  verification     Verification   @default(PENDING)
+  verificationNote String?        @db.Text
+  featured         Boolean        @default(false)
+  trialUsed        Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+  members          CompanyMember[]
+  invitations      Invitation[]
+  jobs             Job[]
+  subscription     Subscription?
+  invoices         Invoice[]
+  notes            ApplicationNote[]
+  unlocks          CvUnlock[]
+  learning         LearningAssignment[]
+  assignments      AssessmentAssignment[]
+}
+
+model CompanyRole {
+  id          Int             @id @default(autoincrement())
+  name        String          @unique
+  description String?
+  permissions String          @db.Text
+  isSystem    Boolean         @default(false)
+  members     CompanyMember[]
+  invitations Invitation[]
+}
+
+model CompanyMember {
+  id            Int         @id @default(autoincrement())
+  companyId     Int
+  userId        Int         @unique
+  roleId        Int
+  isOwner       Boolean     @default(false)
+  billingAccess Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  company       Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          CompanyRole @relation(fields: [roleId], references: [id])
+}
+
+model Invitation {
+  id        Int          @id @default(autoincrement())
+  companyId Int
+  email     String
+  roleId    Int
+  token     String       @unique
+  status    InviteStatus @default(PENDING)
+  expiresAt DateTime
+  createdAt DateTime     @default(now())
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role      CompanyRole  @relation(fields: [roleId], references: [id])
+}
+
+model Plan {
+  id            Int          @id @default(autoincrement())
+  name          String
+  description   String?      @db.Text
+  priceCents    Int          @default(0)
+  liveJobs      Int          @default(1)
+  seats         Int          @default(1)
+  cvUnlocks     Int          @default(0)
+  version       Int          @default(1)
+  status        PlanStatus   @default(DRAFT)
+  createdAt     DateTime     @default(now())
+  subscriptions Subscription[]
+  offers        TrialOffer[]
+}
+
+model Subscription {
+  id            Int       @id @default(autoincrement())
+  companyId     Int       @unique
+  planId        Int?
+  status        SubStatus @default(ACTIVE)
+  isTrial       Boolean   @default(false)
+  startedAt     DateTime  @default(now())
+  endsAt        DateTime?
+  cvUnlocksUsed Int       @default(0)
+  addonCredits  Int       @default(0)
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan          Plan?     @relation(fields: [planId], references: [id])
+}
+
+model Addon {
+  id         Int     @id @default(autoincrement())
+  name       String
+  kind       String  @default("CREDITS")
+  credits    Int     @default(0)
+  priceCents Int     @default(0)
+  active     Boolean @default(true)
+}
+
+model TrialOffer {
+  id                Int      @id @default(autoincrement())
+  title             String
+  planId            Int
+  days              Int      @default(14)
+  isPublic          Boolean  @default(true)
+  visible           Boolean  @default(true)
+  registrationsOpen Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  plan              Plan     @relation(fields: [planId], references: [id])
+}
+
+model Invoice {
+  id          Int            @id @default(autoincrement())
+  companyId   Int
+  description String
+  amountCents Int
+  status      InvoiceStatus  @default(PAID)
+  createdAt   DateTime       @default(now())
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  refund      RefundRequest?
+}
+
+model RefundRequest {
+  id        Int          @id @default(autoincrement())
+  invoiceId Int          @unique
+  reason    String       @db.Text
+  status    RefundStatus @default(PENDING)
+  createdAt DateTime     @default(now())
+  invoice   Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model Skill {
+  id         Int              @id @default(autoincrement())
+  name       String           @unique
+  active     Boolean          @default(true)
+  jobSkills  JobSkill[]
+  candidates CandidateSkill[]
+}
+
+model Specialization {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  active Boolean @default(true)
+}
+
+model CandidateProfile {
+  id             Int                @id @default(autoincrement())
+  userId         Int                @unique
+  headline       String?
+  phone          String?
+  location       String?
+  bio            String?            @db.Text
+  specialization String?
+  searchable     Boolean            @default(false)
+  allowCvUnlock  Boolean            @default(false)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  educations     Education[]
+  experiences    Experience[]
+  certifications Certification[]
+  skills         CandidateSkill[]
+  documents      CandidateDocument[]
+  unlocks        CvUnlock[]
+}
+
+model CandidateDocument {
+  id          Int              @id @default(autoincrement())
+  candidateId Int
+  name        String
+  path        String
+  size        Int
+  mime        String
+  createdAt   DateTime         @default(now())
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  applications Application[]
+}
+
+model Education {
+  id          Int              @id @default(autoincrement())
+  candidateId Int
+  institution String
+  degree      String
+  field       String?
+  startYear   Int?
+  endYear     Int?
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model Experience {
+  id          Int              @id @default(autoincrement())
+  candidateId Int
+  company     String
+  title       String
+  description String?          @db.Text
+  startYear   Int?
+  endYear     Int?
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model Certification {
+  id          Int              @id @default(autoincrement())
+  candidateId Int
+  name        String
+  issuer      String?
+  year        Int?
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+model CandidateSkill {
+  candidateId Int
+  skillId     Int
+  level       String?
+  candidate   CandidateProfile @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  skill       Skill            @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([candidateId, skillId])
+}
+
+model CvUnlock {
+  id          Int              @id @default(autoincrement())
+  companyId   Int
+  profileId   Int
+  createdAt   DateTime         @default(now())
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  profile     CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, profileId])
+}
+
+model Job {
+  id              Int           @id @default(autoincrement())
+  companyId       Int
+  title           String
+  description      String        @db.Text
+  requirements    String?       @db.Text
+  specialization  String?
+  location        String?
+  type            JobType       @default(FULL_TIME)
+  workMode        WorkMode      @default(ONSITE)
+  salaryMin       Int?
+  salaryMax       Int?
+  status          JobStatus     @default(DRAFT)
+  rejectionReason String?       @db.Text
+  closingDate     DateTime?
+  publishedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  skills          JobSkill[]
+  applications    Application[]
+  saved           SavedJob[]
+}
+
+model JobSkill {
+  jobId    Int
+  skillId  Int
+  required Boolean @default(true)
+  job      Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skill    Skill   @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, skillId])
+}
+
+model SavedJob {
+  userId    Int
+  jobId     Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+}
+
+model Application {
+  id          Int                 @id @default(autoincrement())
+  candidateId Int
+  jobId       Int
+  documentId  Int?
+  stage       Stage               @default(APPLIED)
+  coverNote   String?             @db.Text
+  appliedAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  candidate   User                @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  job         Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  document    CandidateDocument?  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  events      ApplicationEvent[]
+  notes       ApplicationNote[]
+  interviews  Interview[]
+  aiAnalysis  AIAnalysis?
+  assignments AssessmentAssignment[]
+
+  @@unique([candidateId, jobId])
+}
+
+model ApplicationEvent {
+  id            Int         @id @default(autoincrement())
+  applicationId Int
+  stage         Stage
+  actorId       Int?
+  note          String?
+  createdAt     DateTime    @default(now())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model ApplicationNote {
+  id            Int         @id @default(autoincrement())
+  applicationId Int
+  companyId     Int
+  authorId      Int
+  authorName    String
+  text          String      @db.Text
+  createdAt     DateTime    @default(now())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  company       Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model AIAnalysis {
+  id             Int         @id @default(autoincrement())
+  applicationId  Int         @unique
+  score          Int
+  matchingSkills String      @db.Text
+  missingSkills  String      @db.Text
+  explanation    String      @db.Text
+  createdAt      DateTime    @default(now())
+  application    Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model Interview {
+  id            Int             @id @default(autoincrement())
+  applicationId Int
+  scheduledAt   DateTime
+  mode          InterviewMode   @default(ONLINE)
+  link          String?
+  status        InterviewStatus @default(SCHEDULED)
+  report        String?         @db.Text
+  reportFinal   Boolean         @default(false)
+  reminded      Boolean         @default(false)
+  createdAt     DateTime        @default(now())
+  application   Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model Assessment {
+  id           Int                    @id @default(autoincrement())
+  groupKey     String
+  version      Int                    @default(1)
+  title        String
+  description  String?                @db.Text
+  specialization String?
+  durationMin  Int                    @default(15)
+  attempts     Int                    @default(1)
+  passMark     Int                    @default(50)
+  status       AssessStatus           @default(DRAFT)
+  createdAt    DateTime               @default(now())
+  questions    AssessmentQuestion[]
+  assignments  AssessmentAssignment[]
+  attemptList  AssessmentAttempt[]
+
+  @@index([groupKey])
+}
+
+model AssessmentQuestion {
+  id           Int        @id @default(autoincrement())
+  assessmentId Int
+  text         String     @db.Text
+  options      String     @db.Text
+  correctIndex Int
+  points       Int        @default(1)
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+}
+
+model AssessmentAssignment {
+  id            Int          @id @default(autoincrement())
+  assessmentId  Int
+  companyId     Int
+  applicationId Int?
+  candidateId   Int
+  createdAt     DateTime     @default(now())
+  assessment    Assessment   @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  company       Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  attempts      AssessmentAttempt[]
+}
+
+model AssessmentAttempt {
+  id           Int                   @id @default(autoincrement())
+  assessmentId Int
+  candidateId  Int
+  assignmentId Int?
+  startedAt    DateTime              @default(now())
+  finishedAt   DateTime?
+  answers      String?               @db.Text
+  score        Int?
+  status       AttemptStatus         @default(IN_PROGRESS)
+  assessment   Assessment            @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  assignment   AssessmentAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String
+  title     String
+  body      String?  @db.Text
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}
+
+model NotificationRule {
+  event  String  @id
+  label  String
+  inApp  Boolean @default(true)
+  email  Boolean @default(false)
+}
+
+model EmailLog {
+  id        Int      @id @default(autoincrement())
+  toEmail   String
+  subject   String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key   String @id
+  value String @db.Text
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int?
+  actorName String?
+  action    String
+  entity    String?
+  entityId  String?
+  detail    String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AiTask {
+  key     String  @id
+  label   String
+  enabled Boolean @default(false)
+}
+
+model AiUsage {
+  id        Int      @id @default(autoincrement())
+  task      String
+  userId    Int
+  createdAt DateTime @default(now())
+}
+
+model LearningAssignment {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  memberId  Int
+  course    String
+  progress  Int      @default(0)
+  createdAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
