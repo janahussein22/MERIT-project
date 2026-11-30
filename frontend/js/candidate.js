@@ -140,6 +140,7 @@ route('/candidate/attempt/:id', async ({ id }) => {
   }
   const end = new Date(d.attempt.endsAt).getTime();
   window.__attempt = { id, answers: { ...d.attempt.answers }, end, saveTimer: null };
+  clearInterval(window.__timer);
   window.__timer = setInterval(async () => {
     const left = Math.max(0, Math.round((end - Date.now()) / 1000));
     const t = $('#timer'); if (t) t.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
@@ -167,3 +168,8 @@ submits.submitAttempt = async (d, form) => {
   await post(`/candidate/attempts/${form.dataset.id}/submit`);
   router();
 };
+
+// Stop the assessment timer when the user navigates away from the attempt page
+window.addEventListener('hashchange', () => {
+  if (!location.hash.startsWith('#/candidate/attempt/')) clearInterval(window.__timer);
+});
