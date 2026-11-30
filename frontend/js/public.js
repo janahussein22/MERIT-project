@@ -49,7 +49,7 @@ route('/jobs', async (p, q) => {
     <select name="type"><option value="">Any type</option>${['FULL_TIME', 'PART_TIME', 'INTERNSHIP', 'CONTRACT'].map((s) => `<option value="${s}" ${q.type === s ? 'selected' : ''}>${label(s)}</option>`).join('')}</select>
     <select name="workMode"><option value="">Any mode</option>${['ONSITE', 'REMOTE', 'HYBRID'].map((s) => `<option value="${s}" ${q.workMode === s ? 'selected' : ''}>${label(s)}</option>`).join('')}</select>
     <button class="btn btn-primary" type="submit">Search</button>
-    <button class="btn btn-outline" type="button" data-action="clearJobFilters">Clear Filters</button>
+    <button class="btn btn-outline" type="button" data-act="clearJobFilters">Clear Filters</button>
   </form>
   <div class="jobs">${jobs.length ? jobs.map((j) => jobCard(j, saved)).join('') : empty('No jobs match your search right now.')}</div></div></main>`);
 });
