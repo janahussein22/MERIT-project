@@ -48,13 +48,18 @@ submits.uploadLogo = async (d, form) => {
 };
 
 // ---------- Jobs ----------
+// Closing-soon helpers: warn the company about published jobs that close within 7 days.
+const daysLeft = (j) => (j.closingDate ? Math.ceil((new Date(j.closingDate) - Date.now()) / 86400000) : null);
+const isClosingSoon = (j) => j.status === 'PUBLISHED' && daysLeft(j) !== null && daysLeft(j) >= 0 && daysLeft(j) <= 7;
+const closingBadge = (j) => (isClosingSoon(j) ? ' ' + pill(daysLeft(j) === 0 ? 'Closes today' : `Closes in ${daysLeft(j)} day(s)`, 'st-OFFER') : '');
+const closingWarning = (jobs) => { const n = jobs.filter(isClosingSoon).length; return n ? `<div class="alert warn">${n} published job(s) will close within 7 days.</div>` : ''; };
 route('/company/jobs', async () => {
   await refreshUser();
   const { jobs } = await api('/company/jobs');
   const mng = can('jobs.manage');
-  return CL('Jobs', 'jobs', `${verifyBanner()}${table(['Title', 'Status', 'Applicants', 'Closing', ''], jobs.map((j) => [
+  return CL('Jobs', 'jobs', `${verifyBanner()}${closingWarning(jobs)}${table(['Title', 'Status', 'Applicants', 'Closing', ''], jobs.map((j) => [
     `<a href="#/company/job/${j.id}"><strong>${esc(j.title)}</strong></a>${j.status === 'REJECTED' && j.rejectionReason ? `<br><small class="muted">Rejected: ${esc(j.rejectionReason)}</small>` : ''}`,
-    statePill(j.status), j._count.applications, j.closingDate ? fmt(j.closingDate) : '-',
+    statePill(j.status), j._count.applications, (j.closingDate ? fmt(j.closingDate) : '-') + closingBadge(j),
     `<div class="row wrap">${mng ? btn('Edit', 'goto', { to: '/company/job/' + j.id }) : ''}
       ${mng && ['DRAFT', 'REJECTED', 'CLOSED'].includes(j.status) ? btn(j.status === 'CLOSED' ? 'Reopen' : 'Publish', 'pubJob', { id: j.id }, 'btn-primary') : ''}
       ${mng && ['PUBLISHED', 'PENDING_REVIEW'].includes(j.status) ? btn('Close', 'closeJob', { id: j.id }) : ''}
