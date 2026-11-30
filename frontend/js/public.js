@@ -49,12 +49,21 @@ route('/jobs', async (p, q) => {
     <select name="type"><option value="">Any type</option>${['FULL_TIME', 'PART_TIME', 'INTERNSHIP', 'CONTRACT'].map((s) => `<option value="${s}" ${q.type === s ? 'selected' : ''}>${label(s)}</option>`).join('')}</select>
     <select name="workMode"><option value="">Any mode</option>${['ONSITE', 'REMOTE', 'HYBRID'].map((s) => `<option value="${s}" ${q.workMode === s ? 'selected' : ''}>${label(s)}</option>`).join('')}</select>
     <button class="btn btn-primary" type="submit">Search</button>
+    <button class="btn btn-outline" type="button" data-action="clearJobFilters">Clear Filters</button>
   </form>
   <div class="jobs">${jobs.length ? jobs.map((j) => jobCard(j, saved)).join('') : empty('No jobs match your search right now.')}</div></div></main>`);
 });
 submits.jobFilters = async (d) => {
   const qs = new URLSearchParams(Object.entries(d).filter(([, v]) => v)).toString();
   location.hash = '#/jobs' + (qs ? '?' + qs : '');
+};
+// Clear all job filters and reload unfiltered jobs.
+actions.clearJobFilters = () => {
+  if (location.hash === '#/jobs') {
+    refresh();
+  } else {
+    location.hash = '#/jobs';
+  }
 };
 actions.toggleSave = async (el) => {
   const saved = el.dataset.saved === '1';
