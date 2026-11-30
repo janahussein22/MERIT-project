@@ -59,7 +59,10 @@ submits.saveProfile = async (d) => {
 };
 submits.saveSkills = async (d) => { await put('/candidate/skills', { skills: csv(d.skills) }); toast('Skills saved'); refresh(); };
 submits.savePrivacy = async (d) => { await put('/candidate/privacy', { searchable: d.searchable, allowCvUnlock: d.allowCvUnlock }); toast('Privacy choices saved'); refresh(); };
-submits.addItem = async (d, form) => { await post('/candidate/' + form.dataset.kind, d); toast('Saved'); refresh(); };
+submits.addItem = async (d, form) => {
+  const s = Number(d.startYear), e = Number(d.endYear);
+  if (s && e && e < s) throw new Error('End year cannot be before the start year');
+  await post('/candidate/' + form.dataset.kind, d); toast('Saved'); refresh(); };
 actions.delItem = async (el) => { if (!confirm('Delete this entry?')) return; await del(`/candidate/${el.dataset.kind}/${el.dataset.id}`); refresh(); };
 actions.aiSummary = async () => {
   const p = (await api('/candidate/profile')).profile;
