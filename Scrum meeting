@@ -1,53 +1,87 @@
-( MERIT – Scrum Meeting Notes)
+# MERIT – Scrum Meeting Notes
 
 ## Sprint 1 – Phase 2
 
+**Sprint period:** December 14–16, 2026  
+**Team:** Jana, Salma, Habiba, Mohamed  
+**Time zone:** Cairo (UTC+2)  
+**Record status:** Draft — proposed meeting schedule and team updates; confirm actual attendance, times, progress and test results before marking final.
+
 ### 1. Sprint Planning
-Date:
-Attendees:
-Sprint Goal:
-Planned Work:
-- Admin features
-- Company features
-- Candidate features
-- Public features
-- Testing and documentation
+
+**Date:** Monday, December 14, 2026  
+**Time:** 10:00–10:30 AM  
+**Attendees (planned):** Jana, Salma, Habiba, Mohamed
+
+**Sprint Goal:** Improve the four MERIT panels, validate existing and new features, and prepare changes for integration through GitHub pull requests.
+
+**Planned Work:**
+- **Jana – Admin:** Dashboard, user management, company verification, job approval, reports and settings.
+- **Salma – Company:** Dashboard, job management, applicants, application pipeline, interviews, analytics and company profile.
+- **Habiba – Candidate:** Dashboard, profile, education and experience, skills and CV, job search, applications, saved jobs, interviews and settings.
+- **Mohamed – Public:** Home page, job browsing, job details, search and filters, public company profiles, login and registration; add Clear Filters, Quick Job Search and Show/Hide Password.
+- Test features, document changes and prepare pull requests.
 
 ### 2. Daily Scrum – Day 1
-Date:
-Attendees:
 
-- Jana:
-  - Yesterday:
-  - Today:
-  - Blockers:
+**Date:** Tuesday, December 15, 2026  
+**Time:** 10:00–10:15 AM  
+**Attendees (planned):** Jana, Salma, Habiba, Mohamed
 
-- Salma:
-  - Yesterday:
-  - Today:
-  - Blockers:
-
-- Habiba:
-  - Yesterday:
-  - Today:
-  - Blockers:
-
-- Mohamed:
-  - Yesterday:
-  - Today:
-  - Blockers:
+| Member | Yesterday / Previous work (to confirm) | Today / Planned work | Blockers |
+|---|---|---|---|
+| Jana | Review existing admin features. | Review verification, approval and admin workflows. | To confirm |
+| Salma | Review existing company features. | Test job management and applicant workflows. | To confirm |
+| Habiba | Review existing candidate features. | Test profile, job search and application workflows. | To confirm |
+| Mohamed | Review public pages and existing filters. | Prepare public-panel improvements and test navigation. | To confirm |
 
 ### 3. Daily Scrum – Day 2
-Date:
-Attendees:
 
+**Date:** Wednesday, December 16, 2026  
+**Time:** 10:00–10:15 AM  
+**Attendees (planned):** Jana, Salma, Habiba, Mohamed
+
+| Member | Yesterday / Previous work (to confirm) | Today / Planned work | Blockers |
+|---|---|---|---|
+| Jana | Review admin workflows. | Review team pull requests and prepare integration. | To confirm |
+| Salma | Review company workflows. | Validate company features and prepare changes for review. | To confirm |
+| Habiba | Review candidate workflows. | Validate candidate features and prepare changes for review. | To confirm |
+| Mohamed | Continue public-panel improvements. | Validate Clear Filters, Quick Job Search and Show/Hide Password; prepare a single public-panel branch and pull request. | Git integration and final browser testing to confirm |
 
 ### 4. Sprint Review
-Date:
-Completed Work:
-Demo Results:
+
+**Date:** Wednesday, December 16, 2026  
+**Time:** 5:00–5:30 PM  
+**Attendees (planned):** Jana, Salma, Habiba, Mohamed
+
+**Completed Work / Review Status:**
+- Admin, Company and Candidate panels: team confirmation required.
+- Public Panel: Clear Filters, Quick Job Search and Show/Hide Password are present in the provided source code. Existing public pages are retained.
+- GitHub pull requests and integration: merge status to confirm.
+
+**Demo Results:**
+- Public home page and job browsing were demonstrated running locally.
+- Final browser tests of all public improvements and other panels: results to be confirmed by the team.
+- Final integration and regression testing: pending confirmation.
 
 ### 5. Sprint Retrospective
-What went well?
-What didn't go well?
-What should be improved?
+
+**Date:** Wednesday, December 16, 2026  
+**Time:** 5:30–5:45 PM  
+**Attendees (planned):** Jana, Salma, Habiba, Mohamed
+
+**What went well?** (Discussion points)
+- Clear ownership of the four panels.
+- Reuse of existing backend APIs for public-panel improvements.
+- Preparation of isolated changes for GitHub review.
+
+**What didn't go well?** (Discussion points)
+- Time spent on local file updates and Git branch management.
+- Final integration and test outcomes still need confirmation.
+
+**What should be improved?** (Proposed actions)
+- Use consistent branch names, commit messages and pull request descriptions.
+- Test each feature before merging and perform regression testing after integration.
+- Record blockers and actual meeting outcomes daily.
+- Keep the team informed of pull request and merge status.
+
