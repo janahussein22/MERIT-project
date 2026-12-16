@@ -17,8 +17,17 @@ r.use(auth, roles('COMPANY'), companyCtx);
 const FRONT = process.env.FRONTEND_URL?.split(',')[0] || 'http://localhost:5500';
 const str = (max) => z.string().trim().max(max, 'is too long');
 const nint = z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.number().int('must be a whole number').min(0, 'cannot be negative').nullable());
-const optDate = z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.date({ message: 'is not a valid date' }).nullable());
+const optDate = z.preprocess((v) => (v === '' || v == null ? null : (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? dateOnly(v, true) : v)), z.coerce.date({ message: 'is not a valid date' }).nullable());
 const cid = (req) => req.company.id;
+const JOB_STATUSES = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED', 'CLOSED'];
+const APP_STAGES = ['APPLIED', 'SHORTLISTED', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED', 'WITHDRAWN'];
+const IV_STATUSES = ['SCHEDULED', 'CANCELLED', 'COMPLETED'];
+const dateOnly = (value, end = false) => {
+  const text = String(value);
+  const date = new Date(text + (end ? 'T23:59:59.999Z' : 'T00:00:00.000Z'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) throw bad('Choose a valid date (YYYY-MM-DD)');
+  return date;
+};
 
 // ---------- Company profile ----------
 r.get('/profile', async (req, res) => {
@@ -56,6 +65,13 @@ r.get('/dashboard', async (req, res) => {
   if (req.perms.has('applications.view')) {
     out.applicants = await prisma.application.count({ where: { job: { companyId } } });
     out.newApplicants = await prisma.application.count({ where: { job: { companyId }, stage: 'APPLIED' } });
+    const [stages, recent] = await Promise.all([
+      prisma.application.groupBy({ by: ['stage'], where: { job: { companyId } }, _count: true }),
+      prisma.application.findMany({ where: { job: { companyId } }, orderBy: { appliedAt: 'desc' }, take: 5,
+        include: { candidate: { select: { name: true } }, job: { select: { title: true } } } })
+    ]);
+    out.byStage = Object.fromEntries(stages.map((a) => [a.stage, a._count]));
+    out.recentApplicants = recent.map((a) => ({ id: a.id, name: a.candidate.name, job: a.job.title, stage: a.stage, appliedAt: a.appliedAt }));
     const upcoming = await prisma.interview.findMany({
       where: { status: 'SCHEDULED', scheduledAt: { gt: new Date() }, application: { job: { companyId } } },
       include: { application: { include: { candidate: { select: { name: true } }, job: { select: { title: true } } } } },
@@ -95,7 +111,12 @@ async function myJob(req, id, include) {
 }
 
 r.get('/jobs', async (req, res) => {
-  const jobs = await prisma.job.findMany({ where: { companyId: cid(req) }, orderBy: { createdAt: 'desc' }, include: { _count: { select: { applications: true } } } });
+  const where = { companyId: cid(req) };
+  const status = String(req.query.status || '');
+  const q = String(req.query.q || '').trim().slice(0, 150);
+  if (status) { if (!JOB_STATUSES.includes(status)) throw bad('Invalid job status'); where.status = status; }
+  if (q) where.OR = ['title', 'location', 'specialization'].map((key) => ({ [key]: { contains: q } }));
+  const jobs = await prisma.job.findMany({ where, orderBy: { createdAt: 'desc' }, include: { _count: { select: { applications: true } } } });
   res.json({ jobs });
 });
 
@@ -121,6 +142,18 @@ r.put('/jobs/:id', perm('jobs.manage'), async (req, res) => {
   res.json({ job: await prisma.job.findUnique({ where: { id: job.id } }) });
 });
 
+// Copy only job content and skills. Applications, publication and approval are never copied.
+r.post('/jobs/:id/duplicate', perm('jobs.manage'), async (req, res) => {
+  const j = await myJob(req, req.params.id, { skills: true });
+  const { description, requirements, specialization, location, type, workMode, salaryMin, salaryMax } = j;
+  const job = await prisma.job.create({ data: {
+    companyId: cid(req), title: j.title.slice(0, 143) + ' (copy)', description, requirements, specialization,
+    location, type, workMode, salaryMin, salaryMax, status: 'DRAFT',
+    skills: { create: j.skills.map(({ skillId, required }) => ({ skillId, required })) }
+  } });
+  res.status(201).json({ job });
+});
+
 // Publish (also used to reopen a closed job)
 r.post('/jobs/:id/publish', perm('jobs.manage'), async (req, res) => {
   const job = await myJob(req, req.params.id);
@@ -138,13 +171,13 @@ r.post('/jobs/:id/publish', perm('jobs.manage'), async (req, res) => {
 
 r.post('/jobs/:id/close', perm('jobs.manage'), async (req, res) => {
   const job = await myJob(req, req.params.id);
-  if (job.status === 'DRAFT') throw bad('A draft job is not live');
+  if (!['PUBLISHED', 'PENDING_REVIEW'].includes(job.status)) throw bad('Only a live or pending-review job can be closed');
   res.json({ job: await prisma.job.update({ where: { id: job.id }, data: { status: 'CLOSED' } }) });
 });
 
 r.delete('/jobs/:id', perm('jobs.manage'), async (req, res) => {
   const job = await myJob(req, req.params.id, { _count: { select: { applications: true } } });
-  if (job._count.applications) throw bad('A job with applications cannot be deleted. Close it instead');
+  if (job.status !== 'DRAFT' || job._count.applications) throw bad('Only drafts without applications can be deleted. Close a live job instead');
   await prisma.job.delete({ where: { id: job.id } });
   res.json({ ok: true });
 });
@@ -159,16 +192,29 @@ async function myApp(req, id, include) {
 r.get('/applications', perm('applications.view'), async (req, res) => {
   const where = { job: { companyId: cid(req) } };
   if (req.query.jobId) where.jobId = toId(req.query.jobId);
-  if (req.query.stage) where.stage = String(req.query.stage);
+  if (req.query.stage) {
+    const stage = String(req.query.stage);
+    if (!APP_STAGES.includes(stage)) throw bad('Invalid application stage');
+    where.stage = stage;
+  }
+  const q = String(req.query.q || '').trim().slice(0, 150);
+  if (q) where.OR = [{ candidate: { name: { contains: q } } }, { job: { title: { contains: q } } }];
+  if (req.query.minMatch != null && req.query.minMatch !== '') {
+    const score = Number(req.query.minMatch);
+    if (!Number.isInteger(score) || score < 0 || score > 100) throw bad('Minimum match must be 0–100');
+    where.aiAnalysis = { is: { score: { gte: score } } };
+  }
+  const sort = String(req.query.sort || 'newest');
+  if (!['newest', 'oldest', 'match'].includes(sort)) throw bad('Invalid sort option');
   const applications = await prisma.application.findMany({
-    where, orderBy: { appliedAt: 'desc' },
+    where, orderBy: sort === 'match' ? [{ aiAnalysis: { score: 'desc' } }, { appliedAt: 'desc' }] : { appliedAt: sort === 'oldest' ? 'asc' : 'desc' },
     include: { candidate: { select: { id: true, name: true } }, job: { select: { id: true, title: true } }, aiAnalysis: { select: { score: true } } }
   });
   res.json({ applications });
 });
 
 r.get('/applications/compare', perm('applications.manage'), async (req, res) => {
-  const ids = String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 4);
+  const ids = [...new Set(String(req.query.ids || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 4);
   if (ids.length < 2) throw bad('Select at least two applicants to compare');
   const apps = await prisma.application.findMany({
     where: { id: { in: ids }, job: { companyId: cid(req) } },
@@ -177,6 +223,7 @@ r.get('/applications/compare', perm('applications.manage'), async (req, res) => 
       job: { select: { title: true } }, aiAnalysis: true
     }
   });
+  if (apps.length !== ids.length) throw notFound('One or more applicants were not found');
   res.json({
     applicants: apps.map((a) => ({
       id: a.id, name: a.candidate.name, job: a.job.title, stage: a.stage,
@@ -216,8 +263,12 @@ r.put('/applications/:id/stage', perm('applications.manage'), async (req, res) =
   const a = await myApp(req, req.params.id, { job: true });
   if (a.stage === 'WITHDRAWN') throw bad('The candidate withdrew this application');
   if (a.stage === stage) throw bad('The applicant is already in this stage');
-  await prisma.application.update({ where: { id: a.id }, data: { stage, events: { create: { stage, actorId: req.user.id, note: note || null } } } });
-  if (stage === 'REJECTED') await prisma.interview.updateMany({ where: { applicationId: a.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED' } });
+  await prisma.$transaction(async (tx) => {
+    const result = await tx.application.updateMany({ where: { id: a.id, stage: a.stage }, data: { stage } });
+    if (result.count !== 1) throw conflict('The application changed. Refresh and try again');
+    await tx.applicationEvent.create({ data: { applicationId: a.id, stage, actorId: req.user.id, note: note || null } });
+    if (stage === 'REJECTED') await tx.interview.updateMany({ where: { applicationId: a.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED' } });
+  });
   await notify([a.candidateId], 'application.stage', { title: `Update on "${a.job.title}"`, body: `Your application status is now: ${STAGE_LABEL[stage]}.`, link: `/candidate/application/${a.id}` });
   res.json({ ok: true, stage });
 });
@@ -236,8 +287,17 @@ async function myInterview(req, id) {
 }
 
 r.get('/interviews', perm('applications.view', 'interviews.manage'), async (req, res) => {
+  const where = { application: { job: { companyId: cid(req) } } };
+  const status = String(req.query.status || '');
+  const mode = String(req.query.mode || '');
+  if (status) { if (!IV_STATUSES.includes(status)) throw bad('Invalid interview status'); where.status = status; }
+  if (mode) { if (!['ONLINE', 'ONSITE', 'PHONE'].includes(mode)) throw bad('Invalid interview mode'); where.mode = mode; }
+  const period = String(req.query.period || 'all');
+  if (!['all', 'upcoming', 'past'].includes(period)) throw bad('Invalid interview period');
+  if (period === 'upcoming') { where.scheduledAt = { gte: new Date() }; if (!status) where.status = 'SCHEDULED'; }
+  if (period === 'past') where.scheduledAt = { lt: new Date() };
   const list = await prisma.interview.findMany({
-    where: { application: { job: { companyId: cid(req) } } }, orderBy: { scheduledAt: 'desc' }, take: 200,
+    where, orderBy: { scheduledAt: period === 'upcoming' ? 'asc' : 'desc' }, take: 200,
     include: { application: { include: { candidate: { select: { name: true } }, job: { select: { title: true } } } } }
   });
   res.json({ interviews: list.map((i) => ({ ...i, candidate: i.application.candidate.name, job: i.application.job.title, application: undefined })) });
@@ -247,6 +307,7 @@ r.post('/applications/:id/interviews', perm('interviews.manage'), async (req, re
   const d = parse(ivSchema, req.body);
   const a = await myApp(req, req.params.id, { job: true });
   if (['WITHDRAWN', 'REJECTED'].includes(a.stage)) throw bad('You cannot schedule an interview for this applicant');
+  if (await prisma.interview.findFirst({ where: { applicationId: a.id, scheduledAt: d.scheduledAt, status: 'SCHEDULED' } })) throw conflict('This applicant already has an interview at this time');
   const interview = await prisma.interview.create({ data: { ...d, applicationId: a.id } });
   await notify([a.candidateId], 'interview.scheduled', { title: `Interview invitation: ${a.job.title}`, body: `${d.scheduledAt.toLocaleString()} (${d.mode.toLowerCase()})${d.link ? ` - ${d.link}` : ''}`, link: `/candidate/application/${a.id}` });
   res.status(201).json({ interview });
@@ -256,6 +317,8 @@ r.put('/interviews/:id', perm('interviews.manage'), async (req, res) => {
   const d = parse(ivSchema, req.body);
   const iv = await myInterview(req, req.params.id);
   if (iv.status !== 'SCHEDULED') throw bad('Only a scheduled interview can be changed');
+  if (['WITHDRAWN', 'REJECTED'].includes(iv.application.stage)) throw bad('You cannot reschedule an interview for this applicant');
+  if (await prisma.interview.findFirst({ where: { id: { not: iv.id }, applicationId: iv.applicationId, scheduledAt: d.scheduledAt, status: 'SCHEDULED' } })) throw conflict('This applicant already has an interview at this time');
   const interview = await prisma.interview.update({ where: { id: iv.id }, data: { ...d, reminded: false } });
   await notify([iv.application.candidateId], 'interview.changed', { title: `Interview rescheduled: ${iv.application.job.title}`, body: `New time: ${d.scheduledAt.toLocaleString()} (${d.mode.toLowerCase()})`, link: `/candidate/application/${iv.applicationId}` });
   res.json({ interview });
@@ -351,10 +414,10 @@ r.post('/talent/:id/unlock', perm('talent.view'), async (req, res) => {
 
 // ---------- Analytics ----------
 r.get('/analytics', perm('analytics.view'), async (req, res) => {
-  const to = req.query.to ? new Date(String(req.query.to)) : new Date();
-  const from = req.query.from ? new Date(String(req.query.from)) : new Date(Date.now() - 30 * 86400000);
-  if (isNaN(from) || isNaN(to) || from > to) throw bad('Choose a valid period');
-  to.setHours(23, 59, 59, 999);
+  const today = new Date().toISOString().slice(0, 10);
+  const to = dateOnly(req.query.to || today, true);
+  const from = dateOnly(req.query.from || new Date(to.getTime() - 29 * 86400000).toISOString().slice(0, 10));
+  if (from > to) throw bad('Choose a valid period');
   const where = { job: { companyId: cid(req) }, appliedAt: { gte: from, lte: to } };
   const [apps, byStage, perJob, avg, interviews] = await Promise.all([
     prisma.application.count({ where }),
@@ -368,7 +431,7 @@ r.get('/analytics', perm('analytics.view'), async (req, res) => {
     from, to, applications: apps, interviews,
     averageMatch: avg._avg.score != null ? Math.round(avg._avg.score) : null,
     byStage: Object.fromEntries(byStage.map((s) => [s.stage, s._count])),
-    perJob: perJob.map((p) => ({ title: jobs.find((j) => j.id === p.jobId)?.title || '(deleted)', count: p._count })).sort((a, b) => b.count - a.count)
+    perJob: perJob.map((p) => ({ id: p.jobId, title: jobs.find((j) => j.id === p.jobId)?.title || '(deleted)', count: p._count })).sort((a, b) => b.count - a.count)
   });
 });
 

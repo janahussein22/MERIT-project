@@ -1,17 +1,26 @@
 /* Company (employer) area */
 const R_COMP = ['COMPANY'];
 const COMP = () => [
-  ['dash', 'Dashboard', '/company'], ['jobs', 'Jobs', '/company/jobs'],
+  ['dash', 'Dashboard', '/company'], ['jobs', 'My jobs', '/company/jobs'],
   ['apps', 'Applicants', '/company/applications', can('applications.view')],
+  ['review', 'Application pipeline', '/company/pipeline', can('applications.view')],
   ['ints', 'Interviews', '/company/interviews', can('applications.view') || can('interviews.manage')],
   ['asm', 'Assessments', '/company/assessments', can('assessments.manage') || can('applications.view')],
   ['talent', 'Talent search', '/company/talent', can('talent.view')],
   ['analytics', 'Analytics', '/company/analytics', can('analytics.view')],
   ['team', 'Team', '/company/team', can('team.manage')],
   ['learn', 'Learning', '/company/learning', can('learning.manage')],
-  ['plan', 'Plan & credits', '/company/plan'], ['profile', 'Company profile', '/company/profile'], ['notes', 'Notifications', '/notifications']
+  ['plan', 'Plan & credits', '/company/plan'], ['profile', 'Profile & settings', '/company/profile'], ['notes', 'Notifications', '/notifications']
 ];
 const CL = (title, active, body, act = '') => dashLayout(title, COMP(), active, body, act);
+const companyJobStatuses = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED', 'CLOSED'];
+const companyStages = Object.keys(STAGE_LABEL);
+const companyQuery = (q) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v != null)).toString();
+const companyURL = (path, q = {}) => path + (companyQuery(q) ? '?' + companyQuery(q) : '');
+const companyFilter = (path, q) => { const next = '#' + companyURL(path, q); if (location.hash === next) refresh(); else location.hash = next; };
+const companySelect = (name, options, selected, title) => `<select name="${name}" aria-label="${esc(title)}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(selected ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+const companyLink = (name, path, cls = 'btn-outline') => `<a class="btn ${cls}" href="#${esc(path)}">${esc(name)}</a>`;
+const companyPct = (n, total) => total ? Math.round(n / total * 100) : 0;
 const verifyBanner = () => {
   const v = getUser()?.company?.verification;
   if (!v || v === 'VERIFIED') return '';
@@ -23,22 +32,32 @@ const verifyBanner = () => {
 route('/company', async () => {
   await refreshUser();
   const d = await api('/company/dashboard');
-  return CL(esc(getUser().company?.name || 'Company'), 'dash', `${verifyBanner()}
-  <div class="grid-4">${stat('Live jobs', d.plan.liveJobs)}${stat('Team seats', d.plan.seats)}${d.applicants != null ? stat('Applicants', d.applicants) + stat('New (not reviewed)', d.newApplicants) : ''}</div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Package</h3><p>${esc(d.plan.name)}${d.plan.isTrial ? ' ' + pill('Trial') : ''}${d.plan.endsAt ? ` <span class="muted">until ${fmt(d.plan.endsAt)}</span>` : ''}</p><a href="#/company/plan">Plan & credits</a></div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Jobs by status</h3>${Object.keys(d.jobs).length ? Object.entries(d.jobs).map(([k, v]) => `${statePill(k)} <strong>${v}</strong> &nbsp;`).join('') : '<span class="muted">No jobs yet. <a href="#/company/job/new">Create your first job</a></span>'}</div>
-  ${d.interviews ? `<div class="card" style="margin-top:18px"><h3 style="margin-top:0">Upcoming interviews</h3>${d.interviews.length ? table(['Candidate', 'Job', 'When', 'Mode', ''], d.interviews.map((i) => [esc(i.candidate), esc(i.job), fmtT(i.scheduledAt), label(i.mode), `<a href="#/company/application/${i.applicationId}">Open</a>`])) : '<span class="muted">None scheduled.</span>'}</div>` : ''}`);
+  const jobs = d.jobs || {}, total = Object.values(jobs).reduce((a, b) => a + b, 0);
+  return CL(esc(getUser().company?.name || 'Company') + ' dashboard', 'dash', `${verifyBanner()}
+  <div class="grid-4">${stat('Total jobs', total)}${stat('Published jobs', jobs.PUBLISHED || 0)}${d.applicants != null ? stat('Total applicants', d.applicants) + stat('Awaiting review', d.newApplicants) : stat('Live job quota', d.plan.liveJobs) + stat('Team seats', d.plan.seats)}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Quick actions</h3><div class="row wrap">${can('jobs.manage') ? companyLink('Create job', '/company/job/new', 'btn-primary') : ''}${companyLink('My jobs', '/company/jobs')}${can('applications.view') ? companyLink('Review new applicants', '/company/applications?stage=APPLIED') + companyLink('Application pipeline', '/company/pipeline') : ''}${can('interviews.manage') || can('applications.view') ? companyLink('Interviews', '/company/interviews?period=upcoming') : ''}${can('analytics.view') ? companyLink('Analytics', '/company/analytics') : ''}</div></div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Job status overview</h3>${companyJobStatuses.map((k) => `<div class="bar-row"><span>${statePill(k)}</span><div class="bar"><span style="width:${companyPct(jobs[k] || 0, total)}%"></span></div><a href="#/company/jobs?status=${k}"><strong>${jobs[k] || 0}</strong></a></div>`).join('')}</div>
+  ${d.byStage ? `<div class="card" style="margin-top:18px"><h3 style="margin-top:0">Recruitment overview</h3>${companyStages.map((k) => `<div class="bar-row"><span>${stagePill(k)}</span><div class="bar"><span style="width:${companyPct(d.byStage[k] || 0, d.applicants)}%"></span></div><a href="#/company/applications?stage=${k}"><strong>${d.byStage[k] || 0}</strong></a></div>`).join('')}</div>` : ''}
+  ${d.recentApplicants ? `<div class="card" style="margin-top:18px"><div class="row between"><h3 style="margin:0">Recent applicants</h3>${companyLink('View all', '/company/applications')}</div>${table(['Candidate', 'Job', 'Applied', 'Stage', ''], d.recentApplicants.map((a) => [esc(a.name), esc(a.job), fmt(a.appliedAt), stagePill(a.stage), `<a href="#/company/application/${a.id}">Open</a>`]), 'No applicants yet.')}</div>` : ''}
+  ${d.interviews ? `<div class="card" style="margin-top:18px"><div class="row between"><h3 style="margin:0">Upcoming interviews</h3>${companyLink('View schedule', '/company/interviews?period=upcoming')}</div>${table(['Candidate', 'Job', 'When', 'Mode', ''], d.interviews.map((i) => [esc(i.candidate), esc(i.job), fmtT(i.scheduledAt), label(i.mode), `<a href="#/company/application/${i.applicationId}">Open</a>`]), 'None scheduled.')}</div>` : ''}
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Current package</h3><p>${esc(d.plan.name)}${d.plan.isTrial ? ' ' + pill('Trial') : ''}${d.plan.endsAt ? ` <span class="muted">until ${fmt(d.plan.endsAt)}</span>` : ''}</p><p class="muted">Live jobs: ${esc(d.plan.liveJobs)} · Seats: ${esc(d.plan.seats)}</p>${companyLink('Plan & credits', '/company/plan')}</div>`);
 }, R_COMP);
 
 route('/company/profile', async () => {
-  const { company: c } = await api('/company/profile');
+  await refreshUser();
+  const { company: c, member } = await api('/company/profile');
   const edit = can('company.manage');
-  return CL('Company profile', 'profile', `${verifyBanner()}
+  const fields = [c.name, c.description, c.website, c.location, c.logoUrl];
+  const completion = companyPct(fields.filter((x) => String(x || '').trim()).length, fields.length);
+  return CL('Company profile & settings', 'profile', `${verifyBanner()}
+  <div class="grid-4">${stat('Profile completeness', completion + '%')}${stat('Verification', label(c.verification))}${stat('Your role', member.role)}${stat('Billing access', member.billingAccess ? 'Yes' : 'No')}</div>
+  <div class="card" style="margin:18px 0"><h3 style="margin-top:0">Profile checklist</h3><div class="row wrap">${['Name', 'Description', 'Website', 'Location', 'Logo'].map((x, i) => pill(x + ': ' + (String(fields[i] || '').trim() ? 'Complete' : 'Missing'))).join('')}</div><p class="muted">Completeness is a guide only; verification is controlled by the administrator.</p>${c.verification === 'VERIFIED' ? companyLink('View public company profile', '/companies/' + c.id) : ''}</div>
   <div class="card"><div class="row between"><div class="row">${c.logoUrl ? `<img class="logo" src="${esc(logoSrc(c.logoUrl))}" alt="">` : ''}<div><strong>${esc(c.name)}</strong><div class="muted">Verification: ${statePill(c.verification)}</div>${c.verificationNote ? `<small class="muted">${esc(c.verificationNote)}</small>` : ''}</div></div></div>
   ${edit ? `<form class="form" data-submit="saveCompany">${field('Company name', 'name', { value: c.name, required: true })}${field('Description', 'description', { type: 'textarea', value: c.description, rows: 5 })}
-    <div class="profile-grid">${field('Website', 'website', { value: c.website, placeholder: 'https://example.com' })}${field('Location', 'location', { value: c.location })}</div><button class="btn btn-primary" type="submit">Save</button></form>
+    <div class="profile-grid">${field('Website', 'website', { value: c.website, placeholder: 'https://example.com' })}${field('Location', 'location', { value: c.location })}</div><button class="btn btn-primary" type="submit">Save profile</button></form>
     <form class="form" data-submit="uploadLogo"><div class="field"><label>Logo (PNG, JPG or WEBP, max 1 MB)</label><input type="file" name="file" accept=".png,.jpg,.jpeg,.webp"></div><button class="btn btn-outline" type="submit">Upload logo</button></form>`
-    : `<p>${esc(c.description || '')}</p><p class="muted">Your role cannot edit the company profile.</p>`}</div>`);
+    : `<p>${esc(c.description || '')}</p><p>${esc(c.website || '')} · ${esc(c.location || '')}</p><p class="muted">Your role cannot edit the company profile.</p>`}</div>
+    <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Workspace settings</h3><div class="row wrap">${can('team.manage') ? companyLink('Team & access', '/company/team') : ''}${companyLink('Plan & billing', '/company/plan')}${companyLink('Notifications', '/notifications')}</div><p class="muted">Permissions: ${esc(member.permissions.map((x) => x.replaceAll('.', ' · ')).join(', '))}</p></div>`);
 }, R_COMP);
 submits.saveCompany = async (d) => { await put('/company/profile', d); await refreshUser(); toast('Company profile saved'); refresh(); };
 submits.uploadLogo = async (d, form) => {
@@ -53,29 +72,36 @@ const daysLeft = (j) => (j.closingDate ? Math.ceil((new Date(j.closingDate) - Da
 const isClosingSoon = (j) => j.status === 'PUBLISHED' && daysLeft(j) !== null && daysLeft(j) >= 0 && daysLeft(j) <= 7;
 const closingBadge = (j) => (isClosingSoon(j) ? ' ' + pill(daysLeft(j) === 0 ? 'Closes today' : `Closes in ${daysLeft(j)} day(s)`, 'st-OFFER') : '');
 const closingWarning = (jobs) => { const n = jobs.filter(isClosingSoon).length; return n ? `<div class="alert warn">${n} published job(s) will close within 7 days.</div>` : ''; };
-route('/company/jobs', async () => {
+route('/company/jobs', async (p, q) => {
   await refreshUser();
-  const { jobs } = await api('/company/jobs');
+  const { jobs } = await api(companyURL('/company/jobs', { q: q.q, status: q.status }));
   const mng = can('jobs.manage');
-  return CL('Jobs', 'jobs', `${verifyBanner()}${closingWarning(jobs)}${table(['Title', 'Status', 'Applicants', 'Closing', ''], jobs.map((j) => [
-    `<a href="#/company/job/${j.id}"><strong>${esc(j.title)}</strong></a>${j.status === 'REJECTED' && j.rejectionReason ? `<br><small class="muted">Rejected: ${esc(j.rejectionReason)}</small>` : ''}`,
-    statePill(j.status), j._count.applications, (j.closingDate ? fmt(j.closingDate) : '-') + closingBadge(j),
-    `<div class="row wrap">${mng ? btn('Edit', 'goto', { to: '/company/job/' + j.id }) : ''}
+  return CL('My jobs', 'jobs', `${verifyBanner()}${closingWarning(jobs)}
+  <form class="toolbar" data-submit="companyJobFilters"><input type="search" name="q" value="${esc(q.q)}" placeholder="Search title, location, specialization" aria-label="Search jobs">${companySelect('status', [['', 'All statuses'], ...companyJobStatuses.map((s) => [s, label(s)])], q.status, 'Job status')}<button class="btn btn-primary" type="submit">Filter</button>${companyLink('Reset', '/company/jobs')}</form>
+  <p class="muted">${jobs.length} job(s) found</p>${table(['Title', 'Status', 'Applicants', 'Closing (UTC)', 'Actions'], jobs.map((j) => [
+    `<a href="#/company/job/${j.id}"><strong>${esc(j.title)}</strong></a><br><small class="muted">${esc(j.location || 'Location not set')} · ${esc(label(j.type))} · ${esc(label(j.workMode))}</small>${j.status === 'REJECTED' && j.rejectionReason ? `<br><small class="muted">Rejected: ${esc(j.rejectionReason)}</small>` : ''}`,
+    statePill(j.status), j._count.applications, (j.closingDate ? toDateInput(j.closingDate) : '-') + closingBadge(j),
+    `<div class="row wrap">${companyLink(mng ? 'Edit' : 'View', '/company/job/' + j.id)}
       ${mng && ['DRAFT', 'REJECTED', 'CLOSED'].includes(j.status) ? btn(j.status === 'CLOSED' ? 'Reopen' : 'Publish', 'pubJob', { id: j.id }, 'btn-primary') : ''}
       ${mng && ['PUBLISHED', 'PENDING_REVIEW'].includes(j.status) ? btn('Close', 'closeJob', { id: j.id }) : ''}
-      ${can('applications.view') ? btn('Pipeline', 'goto', { to: '/company/pipeline/' + j.id }) : ''}
-      ${mng && j.status === 'DRAFT' && !j._count.applications ? btn('Delete', 'delJob', { id: j.id }, 'btn-danger') : ''}</div>`]), 'No jobs yet.')}`,
-  mng ? '<a class="btn btn-primary" href="#/company/job/new">New job</a>' : '');
+      ${mng ? btn('Duplicate', 'companyDuplicateJob', { id: j.id }) : ''}
+      ${can('applications.view') ? companyLink('Pipeline', '/company/pipeline/' + j.id) : ''}
+      ${mng && j.status === 'DRAFT' && !j._count.applications ? btn('Delete', 'delJob', { id: j.id }, 'btn-danger') : ''}</div>`]), 'No matching jobs.')}`,
+  mng ? companyLink('New job', '/company/job/new', 'btn-primary') : '');
 }, R_COMP);
+submits.companyJobFilters = (d) => companyFilter('/company/jobs', d);
+actions.companyDuplicateJob = async (el) => { if (!confirm('Create a new draft from this job? Applications and approval will not be copied.')) return; const { job } = await post(`/company/jobs/${el.dataset.id}/duplicate`); toast('Draft copied'); location.hash = '#/company/job/' + job.id; };
+
 actions.goto = (el) => { location.hash = '#' + el.dataset.to; };
 actions.pubJob = async (el) => { const r = await post(`/company/jobs/${el.dataset.id}/publish`); toast(r.message); refresh(); };
 actions.closeJob = async (el) => { if (!confirm('Close this job? It will leave the public list.')) return; await post(`/company/jobs/${el.dataset.id}/close`); refresh(); };
 actions.delJob = async (el) => { if (!confirm('Delete this draft?')) return; await del('/company/jobs/' + el.dataset.id); refresh(); };
 
 async function jobForm(job) {
-  const [tax, ai] = await Promise.all([api('/public/taxonomies'), api('/ai/status')]);
+  const [tax, ai] = await Promise.all([api('/public/taxonomies'), api('/ai/status').catch(() => ({ enabled: [] }))]);
   const j = job || {};
-  return `${verifyBanner()}<div class="card"><form class="form" data-submit="saveJob" data-id="${j.id || ''}">
+  const editable = can('jobs.manage');
+  return `${verifyBanner()}<div class="card"><form class="form" data-submit="saveJob" data-id="${j.id || ''}"><fieldset ${editable ? '' : 'disabled'} style="border:0;padding:0;margin:0;min-width:0">
     ${field('Job title', 'title', { value: j.title, required: true })}
     ${field('Description', 'description', { type: 'textarea', value: j.description, rows: 7, required: true })}
     ${field('Requirements', 'requirements', { type: 'textarea', value: j.requirements, rows: 4 })}
@@ -84,20 +110,21 @@ async function jobForm(job) {
       ${field('Location', 'location', { value: j.location })}
       ${field('Type', 'type', { options: ['FULL_TIME', 'PART_TIME', 'INTERNSHIP', 'CONTRACT'].map((s) => [s, label(s)]), value: j.type || 'FULL_TIME' })}
       ${field('Work mode', 'workMode', { options: ['ONSITE', 'REMOTE', 'HYBRID'].map((s) => [s, label(s)]), value: j.workMode || 'ONSITE' })}
-      ${field('Minimum salary', 'salaryMin', { type: 'number', value: j.salaryMin ?? '' })}${field('Maximum salary', 'salaryMax', { type: 'number', value: j.salaryMax ?? '' })}
-      ${field('Closing date (optional)', 'closingDate', { type: 'date', value: toDateInput(j.closingDate) })}
+      ${field('Minimum salary', 'salaryMin', { type: 'number', value: j.salaryMin ?? '', attrs: 'min="0" step="1"' })}${field('Maximum salary', 'salaryMax', { type: 'number', value: j.salaryMax ?? '', attrs: 'min="0" step="1"' })}
+      ${field('Closing date (optional, end of day UTC)', 'closingDate', { type: 'date', value: toDateInput(j.closingDate) })}
     </div>
     <datalist id="skillList">${tax.skills.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
     ${field('Required skills (comma separated)', 'skills', { value: (j.skills || []).map((s) => s.skill.name).join(', '), attrs: 'list="skillList"' })}
-    <div class="row"><button class="btn btn-primary" type="submit">Save as draft</button>${ai.enabled.includes('company.job_description') ? btn('Draft description (AI)', 'aiJob') : ''}<a class="btn btn-outline" href="#/company/jobs">Back</a></div>
+    </fieldset><div class="row wrap">${editable ? `<button class="btn btn-primary" type="submit">${job ? 'Save changes' : 'Save as draft'}</button>${ai.enabled.includes('company.job_description') ? btn('Draft description (AI)', 'aiJob') : ''}` : '<span class="muted">Read-only access</span>'}${companyLink('Back', '/company/jobs')}</div>
   </form></div>`;
 }
-route('/company/job/new', async () => CL('New job', 'jobs', await jobForm(null)), R_COMP);
+route('/company/job/new', async () => { if (!can('jobs.manage')) return CL('New job', 'jobs', empty('Your role cannot create jobs.')); return CL('New job', 'jobs', await jobForm(null)); }, R_COMP);
 route('/company/job/:id', async ({ id }) => {
   const { job } = await api('/company/jobs/' + id);
   return CL(esc(job.title), 'jobs', `<p>${statePill(job.status)} ${job.rejectionReason ? `<span class="muted">Reason: ${esc(job.rejectionReason)}</span>` : ''}</p>` + await jobForm(job));
 }, R_COMP);
 submits.saveJob = async (d, form) => {
+  if (d.salaryMin !== '' && d.salaryMax !== '' && Number(d.salaryMax) < Number(d.salaryMin)) throw new Error('Maximum salary cannot be below minimum salary');
   const body = { ...d, skills: csv(d.skills) };
   const id = form.dataset.id;
   if (id) await put('/company/jobs/' + id, body); else await post('/company/jobs', body);
@@ -111,21 +138,22 @@ actions.aiJob = async () => {
 
 // ---------- Applicants ----------
 route('/company/applications', async (p, q) => {
-  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString();
+  const qs = companyQuery({ jobId: q.jobId, stage: q.stage, q: q.q, minMatch: q.minMatch, sort: q.sort });
   const [{ applications }, { jobs }] = await Promise.all([api('/company/applications' + (qs ? '?' + qs : '')), api('/company/jobs')]);
   const canCmp = can('applications.manage');
   return CL('Applicants', 'apps', `
-  <form class="toolbar" data-submit="appFilters">
+  <form class="toolbar" data-submit="appFilters"><input name="q" type="search" aria-label="Search applicants" placeholder="Candidate or job" value="${esc(q.q)}">
     <select name="jobId"><option value="">All jobs</option>${jobs.map((j) => `<option value="${j.id}" ${q.jobId == j.id ? 'selected' : ''}>${esc(j.title)}</option>`).join('')}</select>
     <select name="stage"><option value="">All stages</option>${Object.entries(STAGE_LABEL).map(([k, v]) => `<option value="${k}" ${q.stage === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-    <button class="btn btn-primary" type="submit">Filter</button>${canCmp ? btn('Compare selected', 'compareSel') : ''}</form>
+    <input type="number" name="minMatch" min="0" max="100" step="1" aria-label="Minimum skill match" placeholder="Min. match %" value="${esc(q.minMatch)}">${companySelect('sort', [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['match', 'Highest skill match']], q.sort || 'newest', 'Sort applicants')}
+    <button class="btn btn-primary" type="submit">Filter</button>${companyLink('Reset', '/company/applications')}${canCmp ? btn('Compare selected', 'compareSel') : ''}</form><p class="muted">${applications.length} applicant(s) found. Skill match is a guide, not an automatic hiring decision.</p>
   ${table([canCmp ? '' : null, 'Candidate', 'Job', 'Applied', 'Match', 'Stage', ''].filter((h) => h !== null), applications.map((a) => [
     ...(canCmp ? [`<input type="checkbox" class="cmp" value="${a.id}">`] : []), esc(a.candidate.name), esc(a.job.title), fmt(a.appliedAt), a.aiAnalysis ? a.aiAnalysis.score + '%' : '', stagePill(a.stage), `<a href="#/company/application/${a.id}">Open</a>`]), 'No applicants match.')}`);
 }, R_COMP);
-submits.appFilters = async (d) => { const qs = new URLSearchParams(Object.entries(d).filter(([, v]) => v)).toString(); location.hash = '#/company/applications' + (qs ? '?' + qs : ''); };
+submits.appFilters = (d) => companyFilter('/company/applications', d);
 actions.compareSel = () => {
   const ids = [...document.querySelectorAll('.cmp:checked')].map((c) => c.value);
-  if (ids.length < 2) throw new Error('Select at least two applicants (up to 4)');
+  if (ids.length < 2 || ids.length > 4) throw new Error('Select between two and four applicants');
   location.hash = '#/company/compare?ids=' + ids.slice(0, 4).join(',');
 };
 route('/company/compare', async (p, q) => {
@@ -177,7 +205,8 @@ const ivFields = (i = {}) => `${field('Date and time', 'scheduledAt', { type: 'd
 actions.newInterview = (el) => openModal('Schedule interview', `<form class="form" data-submit="saveInterview" data-app="${el.dataset.id}">${ivFields()}<button class="btn btn-primary" type="submit">Schedule</button></form>`);
 actions.editInterview = (el) => openModal('Reschedule interview', `<form class="form" data-submit="saveInterview" data-iv="${el.dataset.id}">${ivFields(window.__ivs[el.dataset.id])}<button class="btn btn-primary" type="submit">Save</button></form>`);
 submits.saveInterview = async (d, form) => {
-  const body = { scheduledAt: d.scheduledAt ? new Date(d.scheduledAt).toISOString() : '', mode: d.mode, link: d.link };
+  if (!d.scheduledAt || !(new Date(d.scheduledAt) > new Date())) throw new Error('Choose a future date and time');
+  const body = { scheduledAt: new Date(d.scheduledAt).toISOString(), mode: d.mode, link: d.link };
   if (form.dataset.iv) await put('/company/interviews/' + form.dataset.iv, body); else await post(`/company/applications/${form.dataset.app}/interviews`, body);
   toast('Interview saved'); closeModal(); refresh();
 };
@@ -193,17 +222,23 @@ submits.saveReport = async (d, form) => {
 };
 
 // ---------- Pipeline (per job) ----------
-route('/company/pipeline/:jobId', async ({ jobId }) => {
-  const [{ job }, { applications }] = await Promise.all([api('/company/jobs/' + jobId), api('/company/applications?jobId=' + jobId)]);
+route('/company/pipeline', async () => {
+  const [{ jobs }, { applications }] = await Promise.all([api('/company/jobs'), api('/company/applications')]);
+  return CL('Application pipeline', 'review', `<div class="grid-4">${stat('Applicants', applications.length)}${stat('Awaiting review', applications.filter((a) => a.stage === 'APPLIED').length)}${stat('Interview stage', applications.filter((a) => a.stage === 'INTERVIEW').length)}${stat('Hired', applications.filter((a) => a.stage === 'HIRED').length)}</div><p class="muted">Choose a job to manage its recruitment stages.</p>${table(['Job', 'Status', 'Applicants', 'Awaiting review', ''], jobs.map((j) => [esc(j.title), statePill(j.status), j._count.applications, applications.filter((a) => a.job.id === j.id && a.stage === 'APPLIED').length, companyLink('Open pipeline', '/company/pipeline/' + j.id)]), 'No jobs yet.')}`);
+}, R_COMP);
+route('/company/pipeline/:jobId', async ({ jobId }, q) => {
+  const [{ job }, { applications }] = await Promise.all([api('/company/jobs/' + jobId), api(companyURL('/company/applications', { jobId, q: q.q }))]);
   const cols = ['APPLIED', 'SHORTLISTED', 'INTERVIEW', 'OFFER', 'HIRED', 'REJECTED'];
   const mng = can('applications.manage');
   const wd = applications.filter((a) => a.stage === 'WITHDRAWN');
-  return CL(`Pipeline: ${esc(job.title)}`, 'jobs', `<div class="board">${cols.map((c) => {
+  return CL(`Pipeline: ${esc(job.title)}`, 'review', `<form class="toolbar" data-submit="companyPipelineFilter" data-job="${job.id}"><input type="search" name="q" aria-label="Search pipeline" placeholder="Search candidate" value="${esc(q.q)}"><button type="submit" class="btn btn-primary">Search</button>${companyLink('Reset', '/company/pipeline/' + job.id)}</form><p class="muted">${applications.length} applicant(s) shown · Scroll horizontally to see all six stages. ${mng ? 'Use Move to... to update a stage.' : 'Read-only access.'}</p><div class="board">${cols.map((c) => {
     const list = applications.filter((a) => a.stage === c);
-    return `<div class="col"><div class="col-head">${STAGE_LABEL[c]} <span class="pill">${list.length}</span></div>${list.map((a) => `<div class="kcard"><a href="#/company/application/${a.id}"><strong>${esc(a.candidate.name)}</strong></a><div class="muted">${a.aiAnalysis ? 'Match ' + a.aiAnalysis.score + '%' : ''}</div>
-      ${mng ? `<select data-move="${a.id}"><option value="">Move to...</option>${cols.filter((x) => x !== c && x !== 'APPLIED').map((x) => `<option value="${x}">${STAGE_LABEL[x]}</option>`).join('')}</select>` : ''}</div>`).join('') || '<div class="muted small">Empty</div>'}</div>`;
-  }).join('')}</div>${wd.length ? `<p class="muted">Withdrawn by the candidate: ${wd.map((a) => esc(a.candidate.name)).join(', ')}</p>` : ''}`, '<a class="btn btn-outline" href="#/company/jobs">Back to jobs</a>');
+    return `<div class="col"><div class="col-head">${STAGE_LABEL[c]} <span class="pill">${list.length}</span></div>${list.map((a) => `<div class="kcard"><a href="#/company/application/${a.id}"><strong>${esc(a.candidate.name)}</strong></a><div class="muted">${a.aiAnalysis ? 'Match ' + a.aiAnalysis.score + '%' : 'Match unavailable'} · ${fmt(a.appliedAt)}</div>
+      ${mng ? `<select aria-label="Move ${esc(a.candidate.name)}" data-move="${a.id}"><option value="">Move to...</option>${cols.filter((x) => x !== c && x !== 'APPLIED').map((x) => `<option value="${x}">${STAGE_LABEL[x]}</option>`).join('')}</select>` : ''}</div>`).join('') || '<div class="muted small">Empty</div>'}</div>`;
+  }).join('')}</div>${wd.length ? `<p class="muted">Withdrawn by the candidate: ${wd.map((a) => esc(a.candidate.name)).join(', ')}</p>` : ''}`, companyLink('All pipelines', '/company/pipeline') + companyLink('Back to jobs', '/company/jobs'));
 }, R_COMP);
+submits.companyPipelineFilter = (d, form) => companyFilter('/company/pipeline/' + form.dataset.job, d);
+
 document.addEventListener('change', async (e) => {
   const sel = e.target.closest('select[data-move]');
   if (!sel || !sel.value) return;
@@ -214,10 +249,16 @@ document.addEventListener('change', async (e) => {
 });
 
 // ---------- Interviews & assessments (read) ----------
-route('/company/interviews', async () => {
-  const { interviews } = await api('/company/interviews');
-  return CL('Interviews', 'ints', table(['Candidate', 'Job', 'When', 'Mode', 'Status', ''], interviews.map((i) => [esc(i.candidate), esc(i.job), fmtT(i.scheduledAt), label(i.mode), statePill(i.status), `<a href="#/company/application/${i.applicationId}">Open</a>`]), 'No interviews yet.'));
+route('/company/interviews', async (p, q) => {
+  const period = q.period || 'upcoming';
+  const { interviews } = await api(companyURL('/company/interviews', { period, status: q.status, mode: q.mode }));
+  window.__ivs = Object.fromEntries(interviews.map((i) => [i.id, i]));
+  const ivm = can('interviews.manage');
+  return CL('Interviews', 'ints', `<form class="toolbar" data-submit="companyInterviewFilters">${companySelect('period', [['upcoming', 'Upcoming'], ['past', 'Past'], ['all', 'All dates']], period, 'Date range')}${companySelect('status', [['', 'All applicable statuses'], ...['SCHEDULED', 'COMPLETED', 'CANCELLED'].map((s) => [s, label(s)])], q.status, 'Status')}${companySelect('mode', [['', 'All modes'], ...['ONLINE', 'ONSITE', 'PHONE'].map((s) => [s, label(s)])], q.mode, 'Mode')}<button class="btn btn-primary" type="submit">Filter</button>${companyLink('Reset', '/company/interviews')}</form>
+  <p class="muted">${interviews.length} interview(s) shown (up to 200). Times are displayed in your local time zone.</p>${table(['Candidate', 'Job', 'When', 'Mode / place', 'Status', 'Actions'], interviews.map((i) => [esc(i.candidate), esc(i.job), fmtT(i.scheduledAt), `${esc(label(i.mode))}${i.link ? '<br>' + esc(i.link) : ''}`, statePill(i.status), `<div class="row wrap">${can('applications.view') ? companyLink('Applicant', '/company/application/' + i.applicationId) : ''}${ivm && i.status === 'SCHEDULED' ? btn('Reschedule', 'editInterview', { id: i.id }) + btn('Cancel', 'cancelInterview', { id: i.id }, 'btn-danger') : ''}${ivm && i.status !== 'CANCELLED' ? btn(i.reportFinal ? 'View report' : 'Report', 'reportInterview', { id: i.id }) : ''}</div>`]), 'No interviews match.')}`, ivm && can('applications.view') ? companyLink('Choose applicant to schedule', '/company/applications', 'btn-primary') : '');
 }, R_COMP);
+submits.companyInterviewFilters = (d) => companyFilter('/company/interviews', d);
+
 route('/company/assessments', async () => {
   const { assessments } = await api('/company/assessments');
   return CL('Assessments', 'asm', `<p class="muted">Assessments are created by the platform administrator. Assign one to an applicant from the applicant page.</p>${assessments.length ? `<div class="cards">${assessments.map((a) => `<div class="card"><h3 style="margin-top:0">${esc(a.title)}</h3><p class="muted">${esc(a.description || '')}</p>${tags([`${a.durationMin} min`, `${a.attempts} attempt(s)`, `Pass ${a.passMark}%`, a.specialization].filter(Boolean))}</div>`).join('')}</div>` : empty('No assessments are published yet.')}`);
@@ -239,15 +280,26 @@ actions.unlock = async (el) => { if (!confirm('Unlock this candidate? This uses 
 
 // ---------- Analytics ----------
 route('/company/analytics', async (p, q) => {
-  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString();
-  const d = await api('/company/analytics' + (qs ? '?' + qs : ''));
+  const d = await api(companyURL('/company/analytics', { from: q.from, to: q.to }));
   const max = Math.max(1, ...d.perJob.map((j) => j.count));
-  return CL('Analytics', 'analytics', `<form class="toolbar" data-submit="period"><label class="muted">From</label><input type="date" name="from" value="${toDateInput(d.from)}"><label class="muted">To</label><input type="date" name="to" value="${toDateInput(d.to)}"><button class="btn btn-primary" type="submit">Apply</button></form>
-  ${d.applications ? `<div class="grid-4">${stat('Applications', d.applications)}${stat('Interviews scheduled', d.interviews)}${stat('Average match', d.averageMatch != null ? d.averageMatch + '%' : '-')}${stat('Hired', d.byStage.HIRED || 0)}</div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">By stage</h3>${Object.entries(d.byStage).map(([k, v]) => `${stagePill(k)} <strong>${v}</strong> &nbsp;`).join('')}</div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications per job</h3>${d.perJob.map((j) => `<div class="bar-row"><span>${esc(j.title)}</span><div class="bar"><span style="width:${(j.count / max) * 100}%"></span></div><strong>${j.count}</strong></div>`).join('')}</div>` : empty('No applications in this period.')}`);
+  const hired = d.byStage.HIRED || 0;
+  window.__companyAnalytics = d;
+  return CL('Company analytics', 'analytics', `<form class="toolbar" data-submit="period"><label class="muted">From (UTC)</label><input type="date" name="from" value="${toDateInput(d.from)}" required><label class="muted">To (UTC)</label><input type="date" name="to" value="${toDateInput(d.to)}" required><button class="btn btn-primary" type="submit">Apply</button>${companyLink('Last 30 days', '/company/analytics')}</form>
+  <div class="grid-4">${stat('Applications', d.applications)}${stat('Interviews created', d.interviews)}${stat('Average skill match', d.averageMatch != null ? d.averageMatch + '%' : 'N/A')}${stat('Currently hired', hired)}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Hiring conversion</h3><p><strong>${d.applications ? companyPct(hired, d.applications) + '%' : 'N/A'}</strong> of applications received in the selected period are currently hired.</p><p class="muted">Stages reflect current application status, not historical transitions. Interviews count records created during the period independently. Average match excludes missing scores.</p></div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications by stage</h3>${companyStages.map((s) => `<div class="bar-row"><span>${stagePill(s)}</span><div class="bar"><span style="width:${companyPct(d.byStage[s] || 0, d.applications)}%"></span></div><strong>${d.byStage[s] || 0}</strong></div>`).join('')}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications per job</h3>${d.perJob.length ? d.perJob.map((j) => `<div class="bar-row"><span>${esc(j.title)}</span><div class="bar"><span style="width:${(j.count / max) * 100}%"></span></div><strong>${j.count}</strong></div>`).join('') : '<p class="muted">No applications in this period.</p>'}</div>`, btn('Export CSV', 'companyExportAnalytics'));
 }, R_COMP);
-submits.period = async (d) => { location.hash = `#/company/analytics?from=${d.from}&to=${d.to}`; };
+submits.period = (d) => { if (!d.from || !d.to || d.from > d.to) throw new Error('Choose a valid period'); companyFilter('/company/analytics', d); };
+// Export aggregate analytics only, no candidate names or contact information. Protect spreadsheet cells from formula injection.
+const companyCSVCell = (value) => { let v = String(value ?? ''); if (/^[\s]*[=+\-@]|^[\t\r\n]/.test(v)) v = "'" + v; return '"' + v.replaceAll('"', '""') + '"'; };
+actions.companyExportAnalytics = () => {
+  const d = window.__companyAnalytics;
+  if (!d) throw new Error('Open analytics first');
+  const rows = [['Category', 'Metric', 'Value'], ['Period UTC', 'From', toDateInput(d.from)], ['Period UTC', 'To', toDateInput(d.to)], ['Summary', 'Applications', d.applications], ['Summary', 'Interviews created', d.interviews], ['Summary', 'Average skill match (%)', d.averageMatch ?? 'N/A'], ['Summary', 'Currently hired (%)', d.applications ? companyPct(d.byStage.HIRED || 0, d.applications) : 'N/A'], ...companyStages.map((s) => ['Stage', s, d.byStage[s] || 0]), ...d.perJob.map((j) => ['Job', j.title, j.count])];
+  const blob = new Blob(['\uFEFF' + rows.map((r) => r.map(companyCSVCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `merit-company-analytics-${toDateInput(d.from)}-${toDateInput(d.to)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Analytics exported');
+};
 
 // ---------- Team ----------
 route('/company/team', async () => {
