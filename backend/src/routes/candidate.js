@@ -111,7 +111,8 @@ const docLimit = async (req, res, next) => {
 
 r.get('/documents', async (req, res) => {
   const p = await prof(req);
-  res.json({ documents: await prisma.candidateDocument.findMany({ where: { candidateId: p.id }, orderBy: { createdAt: 'desc' } }), max: MAX_DOCS });
+  const documents = await prisma.candidateDocument.findMany({ where: { candidateId: p.id }, orderBy: { createdAt: 'desc' } });
+  res.json({ documents: documents.map(({ path: file, ...doc }) => ({ ...doc, previewable: path.extname(file).toLowerCase() === '.pdf' || (path.extname(file).toLowerCase() === '.html' && doc.mime === 'text/html') })), max: MAX_DOCS });
 });
 
 r.post('/documents', docLimit, cvUpload, async (req, res) => {
@@ -119,11 +120,42 @@ r.post('/documents', docLimit, cvUpload, async (req, res) => {
   const ext = path.extname(req.file.originalname).toLowerCase();
   if (!sniffOk(req.file.path, ext)) { removeFile(req.file.path); throw bad('The file content does not match its type'); }
   const p = await prof(req);
-  const name = Buffer.from(req.file.originalname, 'latin1').toString('utf8').slice(0, 150);
+  const original = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+  const name = original.slice(0, original.length - ext.length).slice(0, 150 - ext.length) + ext;
   const document = await prisma.candidateDocument.create({
     data: { candidateId: p.id, name, path: req.file.path, size: req.file.size, mime: req.file.mimetype }
-  });
+  }).catch((err) => { removeFile(req.file.path); throw err; });
   res.status(201).json({ document });
+});
+
+// Rename a document without moving its underlying file or changing its extension.
+r.put('/documents/:id', async (req, res) => {
+  const { name } = parse(z.object({ name: str(150).min(1, 'Enter a document name') }), req.body);
+  const p = await prof(req);
+  const doc = await prisma.candidateDocument.findFirst({ where: { id: toId(req.params.id), candidateId: p.id } });
+  if (!doc) throw notFound();
+  const ext = path.extname(doc.path).toLowerCase();
+  const base = (ext && name.toLowerCase().endsWith(ext) ? name.slice(0, -ext.length) : name).trim();
+  if (!base || base.length + ext.length > 150 || /[\x00-\x1f\x7f/\\]/.test(base)) throw bad('Enter a valid document name');
+  const document = await prisma.candidateDocument.update({ where: { id: doc.id }, data: { name: base + ext } });
+  res.json({ document });
+});
+
+// Only the owner may preview PDFs and the app's generated HTML CVs.
+r.get('/documents/:id/preview', async (req, res) => {
+  const p = await prof(req);
+  const doc = await prisma.candidateDocument.findFirst({ where: { id: toId(req.params.id), candidateId: p.id } });
+  if (!doc) throw notFound();
+  const file = path.resolve(doc.path);
+  const ext = path.extname(file).toLowerCase();
+  if (!['.pdf', '.html'].includes(ext)) throw bad('Preview is available for PDFs and generated CVs only');
+  if (!file.startsWith(path.resolve(CV_DIR) + path.sep) || !fs.existsSync(file)) throw notFound('The file is no longer available');
+  if (ext === '.pdf' && !sniffOk(file, ext)) throw bad('The file is not a valid PDF');
+  if (ext === '.html' && doc.mime !== 'text/html') throw bad('This file cannot be previewed');
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+  res.type(ext === '.pdf' ? 'application/pdf' : 'text/html');
+  res.sendFile(file);
 });
 
 r.delete('/documents/:id', async (req, res) => {
@@ -154,7 +186,7 @@ ${p.certifications.length ? `<h2>Certifications</h2><ul>${p.certifications.map((
   fs.writeFileSync(file, html);
   const document = await prisma.candidateDocument.create({
     data: { candidateId: p.id, name: `Generated CV - ${req.user.name}.html`, path: file, size: Buffer.byteLength(html), mime: 'text/html' }
-  });
+  }).catch((err) => { removeFile(file); throw err; });
   res.status(201).json({ document });
 });
 
@@ -162,7 +194,7 @@ ${p.certifications.length ? `<h2>Certifications</h2><ul>${p.certifications.map((
 r.get('/dashboard', async (req, res) => {
   const p = await prisma.candidateProfile.findUnique({ where: { userId: req.user.id }, include: profileInclude }) || await prof(req);
   const full = p.skills ? p : await prisma.candidateProfile.findUnique({ where: { id: p.id }, include: profileInclude });
-  const [applications, byStage, interviews, unread, saved] = await Promise.all([
+  const [applications, byStage, interviews, unread, saved, recent, settings] = await Promise.all([
     prisma.application.count({ where: { candidateId: req.user.id } }),
     prisma.application.groupBy({ by: ['stage'], where: { candidateId: req.user.id }, _count: true }),
     prisma.interview.findMany({
@@ -170,10 +202,30 @@ r.get('/dashboard', async (req, res) => {
       include: { application: { include: { job: { select: { title: true } } } } }, orderBy: { scheduledAt: 'asc' }, take: 5
     }),
     prisma.notification.count({ where: { userId: req.user.id, read: false } }),
-    prisma.savedJob.count({ where: { userId: req.user.id } })
+    prisma.savedJob.count({ where: { userId: req.user.id } }),
+    prisma.applicationEvent.findMany({ where: { application: { candidateId: req.user.id } },
+      select: { id: true, stage: true, createdAt: true, applicationId: true, application: { select: { job: { select: { title: true } } } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 5 }),
+    getSettings()
   ]);
+  const profileChecklist = [
+    ['Headline', full.headline], ['Phone', full.phone], ['Location', full.location],
+    ['Summary', full.bio], ['Specialization', full.specialization], ['Skills', full.skills.length],
+    ['Education', full.educations.length], ['Experience', full.experiences.length], ['CV', full.documents.length]
+  ].map(([label, value]) => ({ label, done: Boolean(value) }));
+  const available = full.skills.length ? await prisma.job.findMany({ where: {
+    status: 'PUBLISHED', company: { verification: 'VERIFIED' },
+    ...(settings.autoCloseJobs ? { OR: [{ closingDate: null }, { closingDate: { gte: new Date() } }] } : {}),
+    applications: { none: { candidateId: req.user.id } },
+    skills: { some: { skillId: { in: full.skills.map((x) => x.skillId) } } }
+  }, select: { id: true, title: true, location: true, type: true, workMode: true,
+    company: { select: { id: true, name: true } }, skills: { include: { skill: true } } },
+    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], take: 100 }) : [];
+  const recommended = available.map((job) => ({ ...job, match: calculateMatch(full.skills, job.skills).score }))
+    .filter((j) => j.match > 0).sort((a, b) => b.match - a.match).slice(0, 4);
   res.json({
-    completeness: completeness(full), applications, saved, unread,
+    completeness: completeness(full), applications, saved, unread, profileChecklist, recommended,
+    recent: recent.map((e) => ({ id: e.id, stage: e.stage, createdAt: e.createdAt, applicationId: e.applicationId, job: e.application.job.title })),
     byStage: Object.fromEntries(byStage.map((s) => [s.stage, s._count])),
     interviews: interviews.map((i) => ({ id: i.id, applicationId: i.applicationId, job: i.application.job.title, scheduledAt: i.scheduledAt, mode: i.mode }))
   });
@@ -185,7 +237,19 @@ r.get('/saved', async (req, res) => {
     where: { userId: req.user.id }, orderBy: { createdAt: 'desc' },
     include: { job: { include: { company: { select: { id: true, name: true, location: true, verification: true } } } } }
   });
-  res.json({ jobs: rows.map((x) => x.job), ids: rows.map((x) => x.jobId) });
+  const [settings, applications] = await Promise.all([getSettings(), prisma.application.findMany({
+    where: { candidateId: req.user.id, jobId: { in: rows.map((x) => x.jobId) } }, select: { id: true, jobId: true }
+  })]);
+  const applied = new Map(applications.map((a) => [a.jobId, a.id]));
+  const now = new Date();
+  // Keep the original public consumer's `ids` contract. Only expose safe summary fields.
+  res.json({ jobs: rows.map(({ job: j }) => ({ id: j.id, title: j.title, company: j.company,
+    type: j.type, workMode: j.workMode, location: j.location, specialization: j.specialization,
+    closingDate: j.closingDate, salaryMin: j.salaryMin, salaryMax: j.salaryMax,
+    open: j.status === 'PUBLISHED' && j.company.verification === 'VERIFIED' &&
+      !(settings.autoCloseJobs && j.closingDate && j.closingDate < now),
+    expired: Boolean(j.closingDate && j.closingDate < now), applicationId: applied.get(j.id) ?? null
+  })), ids: rows.map((x) => x.jobId) });
 });
 r.post('/saved/:jobId', async (req, res) => {
   const jobId = toId(req.params.jobId);
@@ -240,7 +304,7 @@ r.get('/applications/:id', async (req, res) => {
     where: { id: toId(req.params.id), candidateId: req.user.id },
     include: {
       job: { select: { id: true, title: true, location: true, company: { select: { id: true, name: true } } } },
-      events: { orderBy: { createdAt: 'asc' } },
+      events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       interviews: { select: { id: true, scheduledAt: true, mode: true, link: true, status: true }, orderBy: { scheduledAt: 'asc' } },
       assignments: { include: { assessment: { select: { id: true, title: true, durationMin: true } }, attempts: { where: { candidateId: req.user.id }, select: { id: true, status: true, score: true } } } },
       aiAnalysis: true, document: { select: { id: true, name: true } }
