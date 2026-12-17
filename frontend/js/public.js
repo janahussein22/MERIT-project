@@ -20,6 +20,12 @@ route('/', async () => {
     <h1>Hire on <em>merit</em>. Get hired on merit.</h1>
     <p>MERIT connects candidates and verified companies through a complete hiring workflow: job matching, applicant pipelines, interviews, assessments and transparent tracking.</p>
     <div class="hero-actions"><a class="btn btn-primary" href="#/jobs">Explore jobs</a><a class="btn btn-outline" href="#/register">Create account</a></div>
+    <form class="form card" data-submit="publicQuickSearch" style="margin-top:20px;text-align:left">
+      <h3 style="margin:0">Find your next job</h3>
+      ${field('Job title or keyword', 'search', { placeholder: 'e.g. Developer' })}
+      ${field('Location', 'location', { placeholder: 'e.g. Cairo' })}
+      <button class="btn btn-primary" type="submit">Search jobs</button>
+    </form>
     <div class="trust"><span>${icon('review')}Verified employers</span><span>${icon('analytics')}Skill-based matching</span><span>${icon('asm')}Built-in assessments</span></div>
   </div><div class="hero-card">
     ${jobs.length ? jobs.map((j) => `<div class="match-card"><div class="match-row"><strong>${esc(j.title)}</strong></div><p class="muted">${esc(j.company.name)} &middot; ${label(j.workMode)}${j.location ? ' &middot; ' + esc(j.location) : ''}</p>${tags((j.skills || []).slice(0, 3).map((s) => s.skill.name))}</div>`).join('') : '<div class="empty">Jobs will appear here once companies publish them.</div>'}
@@ -32,6 +38,16 @@ route('/', async () => {
   </div></div></section>
   <section class="cta"><div class="container"><div class="cta-box"><div><h2>Talent deserves recognition.</h2><p>Join MERIT and let skills do the talking.</p></div><a class="btn" href="#/register">Get started</a></div></div></section>`);
 });
+
+// Quick search from the home page uses the existing public job filters.
+submits.publicQuickSearch = async (d) => {
+  const qs = new URLSearchParams();
+  for (const key of ['search', 'location']) {
+    const value = String(d[key] || '').trim();
+    if (value) qs.set(key, value);
+  }
+  location.hash = '#/jobs' + (qs.toString() ? '?' + qs.toString() : '');
+};
 
 // ---------- Jobs ----------
 route('/jobs', async (p, q) => {
@@ -150,10 +166,23 @@ route('/status', async () => {
 
 // ---------- Sign in / register ----------
 const authPage = (inner) => `<div class="auth-wrap"><div class="auth">${brandHtml()}${inner}</div></div>`;
+
+// Password visibility is local to the public login and registration forms.
+const publicPasswordToggle = () => `<button class="btn btn-outline" type="button" data-act="publicTogglePassword" aria-pressed="false">Show password</button>`;
+actions.publicTogglePassword = (el) => {
+  const input = el.closest('form')?.querySelector('input[name="password"]');
+  if (!input) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  el.textContent = show ? 'Hide password' : 'Show password';
+  el.setAttribute('aria-pressed', String(show));
+};
+
 route('/login', async (p, q) => {
   if (getUser() && getToken()) { location.hash = '#' + homeFor(getUser()); return ''; }
   return authPage(`<h1>Welcome back</h1><p class="muted">Sign in to your MERIT account.</p>
   <form class="form" data-submit="login" data-next="${esc(q.next || '')}">${field('Email', 'email', { type: 'email', required: true })}${field('Password', 'password', { type: 'password', required: true })}
+  ${publicPasswordToggle()}
   <button class="btn btn-primary" type="submit">Log in</button></form>
   <p class="muted">New here? <a href="#/register">Create an account</a></p>
   <details class="demo"><summary>Demo accounts (password: Password123)</summary><small>admin@hirebridge.local<br>company@hirebridge.local<br>candidate@hirebridge.local</small></details>`);
@@ -174,6 +203,7 @@ route('/register', async () => {
     <div id="companyField" class="hidden">${field('Company name', 'companyName')}</div>
     ${field('Email', 'email', { type: 'email', required: true })}
     ${field('Password', 'password', { type: 'password', required: true, hint: 'At least 8 characters' })}
+  ${publicPasswordToggle()}
     <button class="btn btn-primary" type="submit">Create account</button></form>
   <p class="muted">Already registered? <a href="#/login">Log in</a></p>`);
 });
@@ -218,3 +248,4 @@ route('/notifications', async () => {
 actions.readAll = async () => { await post('/notifications/read-all'); refresh(); };
 actions.readOne = async (el) => { await post(`/notifications/${el.dataset.id}/read`); refresh(); };
 actions.openNotice = async (el) => { await post(`/notifications/${el.dataset.id}/read`); location.hash = '#' + el.dataset.link; };
+
