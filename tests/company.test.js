@@ -1,0 +1,258 @@
+const assert = require('node:assert/strict');
+const BASE = 'http://127.0.0.1:5000/api';
+
+let token;
+let passed = 0;
+let failed = 0;
+let skipped = 0;
+
+async function api(path, method = 'GET', body, expected = 200) {
+    const res = await fetch(BASE + path, {
+        method,
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(10000)
+    });
+
+    assert.equal(res.status, expected,
+        `${path}: HTTP ${res.status}, expected ${expected}`);
+
+    return res.json();
+}
+
+async function test(name, fn) {
+    try {
+        await fn();
+        console.log(`PASS: ${name}`);
+        passed++;
+    } catch (error) {
+        console.log(`FAIL: ${name} - ${error.message}`);
+        failed++;
+    }
+}
+
+function skip(name) {
+    console.log(`SKIP: ${name}`);
+    skipped++;
+}
+
+async function run() {
+    console.log('\n===== MERIT COMPANY PANEL TESTS =====\n');
+
+    const status = await api('/status');
+    assert.equal(status.database, 'ok');
+
+    const login = await api('/auth/login', 'POST', {
+        email: 'company@hirebridge.local',
+        password: 'Password123'
+    });
+
+    assert.equal(login.user.role, 'COMPANY');
+    assert.ok(login.token);
+    token = login.token;
+
+    console.log('\n1. COMPANY DASHBOARD');
+
+    await test('Dashboard statistics', async () => {
+        const d = await api('/company/dashboard');
+        assert.ok(d.jobs);
+        assert.ok(d.plan);
+    });
+
+    console.log('\n2. MY JOBS');
+
+    await test('Get all jobs', async () => {
+        const d = await api('/company/jobs');
+        assert.ok(Array.isArray(d.jobs));
+    });
+
+    await test('Search jobs', async () => {
+        const d = await api('/company/jobs?q=QA-NOMATCH-' + Date.now());
+        assert.equal(d.jobs.length, 0);
+    });
+
+    await test('Filter published jobs', async () => {
+        const d = await api('/company/jobs?status=PUBLISHED');
+        assert.ok(d.jobs.every(j => j.status === 'PUBLISHED'));
+    });
+
+    const ids = [];
+    let jobId;
+
+    const draft = {
+        title: 'QA Test ' + Date.now(),
+        description: 'Temporary automated test job.',
+        type: 'FULL_TIME',
+        workMode: 'HYBRID',
+        salaryMin: 10000,
+        salaryMax: 20000,
+        skills: []
+    };
+
+    if (process.argv.includes('--write-drafts')) {
+        try {
+            await test('Create job', async () => {
+                const d = await api('/company/jobs', 'POST', draft, 201);
+                jobId = d.job.id;
+                ids.push(jobId);
+                assert.equal(d.job.status, 'DRAFT');
+            });
+
+            if (jobId) {
+                await test('Edit job', async () => {
+                    await api('/company/jobs/' + jobId, 'PUT', {
+                        ...draft,
+                        salaryMax: 25000
+                    });
+                    const d = await api('/company/jobs/' + jobId);
+                    assert.equal(d.job.salaryMax, 25000);
+                });
+
+                await test('Salary validation', async () => {
+                    await api('/company/jobs/' + jobId, 'PUT', {
+                        ...draft,
+                        salaryMin: 30000
+                    }, 400);
+                });
+
+                await test('Duplicate job', async () => {
+                    const d = await api(
+                        `/company/jobs/${jobId}/duplicate`,
+                        'POST', undefined, 201
+                    );
+                    ids.push(d.job.id);
+                    assert.notEqual(d.job.id, jobId);
+                    assert.equal(d.job.status, 'DRAFT');
+                });
+            } else {
+                skip('Edit, salary validation and duplicate');
+            }
+        } finally {
+            for (const id of ids.reverse()) {
+                await test('Delete test draft ' + id, async () => {
+                    const d = await api('/company/jobs/' + id, 'DELETE');
+                    assert.equal(d.ok, true);
+                });
+            }
+        }
+    } else {
+        skip('Job CRUD - requires --write-drafts');
+    }
+
+    console.log('\n3. APPLICANTS MANAGEMENT');
+
+    let applicants = [];
+
+    await test('Get applicants', async () => {
+        const d = await api('/company/applications');
+        assert.ok(Array.isArray(d.applications));
+        applicants = d.applications;
+    });
+
+    await test('Applicant search', async () => {
+        const d = await api(
+            '/company/applications?q=QA-NOMATCH-' + Date.now()
+        );
+        assert.equal(d.applications.length, 0);
+    });
+
+    await test('Skill match filter', async () => {
+        const d = await api('/company/applications?minMatch=50&sort=match');
+        assert.ok(d.applications.every(a => a.aiAnalysis?.score >= 50));
+    });
+
+    await test('Compare validation', async () => {
+        await api('/company/applications/compare?ids=1',
+            'GET', undefined, 400);
+    });
+
+    if (applicants.length >= 2) {
+        await test('Compare applicants', async () => {
+            const ids = applicants.slice(0, 2).map(a => a.id);
+            const d = await api(
+                '/company/applications/compare?ids=' + ids.join(',')
+            );
+            assert.deepEqual(
+                new Set(d.applicants.map(a => a.id)),
+                new Set(ids)
+            );
+        });
+    } else {
+        skip('Comparison requires two applicants');
+    }
+
+    console.log('\n4. APPLICATION PIPELINE');
+
+    await test('Filter application stages', async () => {
+        const d = await api('/company/applications?stage=APPLIED');
+        assert.ok(d.applications.every(a => a.stage === 'APPLIED'));
+    });
+
+    console.log('\n5. INTERVIEW SCHEDULING');
+
+    await test('Interview filters', async () => {
+        const d = await api(
+            '/company/interviews?period=upcoming&status=SCHEDULED&mode=ONLINE'
+        );
+        assert.ok(d.interviews.every(i =>
+            i.status === 'SCHEDULED' && i.mode === 'ONLINE'
+        ));
+    });
+
+    await test('Invalid interview mode', async () => {
+        await api('/company/interviews?mode=INVALID',
+            'GET', undefined, 400);
+    });
+
+    console.log('\n6. COMPANY ANALYTICS');
+
+    await test('Analytics statistics', async () => {
+        const d = await api('/company/analytics');
+
+        assert.equal(
+            Object.values(d.byStage).reduce((a, b) => a + b, 0),
+            d.applications
+        );
+    });
+
+    await test('Invalid date range', async () => {
+        await api('/company/analytics?from=2026-12-31&to=2026-12-01',
+            'GET', undefined, 400);
+    });
+
+    console.log('\n7. COMPANY PROFILE & SETTINGS');
+
+    await test('Company profile', async () => {
+        const d = await api('/company/profile');
+        assert.ok(d.company.name);
+    });
+
+    await test('Company permissions', async () => {
+        const d = await api('/company/profile');
+        assert.ok(Array.isArray(d.member.permissions));
+    });
+
+    console.log('\n8. SECURITY');
+
+    token = undefined;
+
+    await test('Unauthorized access rejected', async () => {
+        await api('/company/dashboard', 'GET', undefined, 401);
+    });
+
+    console.log('\n==============================');
+    console.log(`PASSED:  ${passed}`);
+    console.log(`FAILED:  ${failed}`);
+    console.log(`SKIPPED: ${skipped}`);
+    console.log('==============================');
+
+    process.exitCode = failed ? 1 : 0;
+}
+
+run().catch(error => {
+    console.error('BLOCKED:', error.message);
+    process.exitCode = 1;
+});
