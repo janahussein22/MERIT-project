@@ -25,7 +25,7 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: mysql://root:root@127.0.0.1:3306/merit_test
       JWT_SECRET: ci-only-test-secret-not-for-production
-      UPLOAD_DIR: ${{ runner.temp }}/merit-ci-uploads
+      UPLOAD_DIR: /tmp/merit-ci-uploads
     defaults:
       run:
         working-directory: backend
