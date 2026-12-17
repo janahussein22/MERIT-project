@@ -1,0 +1,75 @@
+name: Candidate CI and Production Gate
+on:
+  push:
+    branches: [main, staging/full-project, 'feature/**']
+  pull_request:
+    branches: [main, staging/full-project]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  functional-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: merit_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/merit_test
+      JWT_SECRET: ci-only-test-secret-not-for-production
+      UPLOAD_DIR: ${{ runner.temp }}/merit-ci-uploads
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --include=dev
+      - run: npm run prisma:generate
+      - run: npx prisma validate
+      - run: npm run prisma:push
+      - run: npm run prisma:seed
+      - name: Candidate frontend syntax
+        run: node --check ../frontend/js/candidate.js
+      - name: Candidate, Admin, Health and all backend tests
+        run: |
+          set -o pipefail
+          node --test --test-reporter=spec 2>&1 | tee candidate-ci-report.txt
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: merit-functional-test-report
+          path: backend/candidate-ci-report.txt
+          if-no-files-found: warn
+  production-security-gate:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: functional-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Reject high or critical runtime dependency vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
