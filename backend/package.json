@@ -11,8 +11,6 @@
     "prisma:seed": "node prisma/seed.js",
     "setup": "prisma generate && prisma db push && node prisma/seed.js",
     "test": "node --test"
-
-    
   },
   "dependencies": {
     "@prisma/client": "^6.17.0",
@@ -30,5 +28,11 @@
   "devDependencies": {
     "nodemon": "^3.1.10",
     "prisma": "^6.17.0"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
+    }
   }
 }
