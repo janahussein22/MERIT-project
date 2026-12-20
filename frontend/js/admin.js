@@ -16,6 +16,7 @@ const ADM = [
   ['roles', 'Roles & Permissions', '/admin/roles'],
   ['tax', 'Skills & Specializations', '/admin/taxonomies'],
   ['notif', 'Notifications', '/admin/notifications'],
+  ['audit', 'Audit Log', '/admin/audit'],
   ['settings', 'Settings', '/admin/settings']
 ];
 /* Creates the shared Admin page layout. */
@@ -423,24 +424,29 @@ actions.jobReject = async (el) => {
 };
 
 
+/* Builds consistent previous/next navigation for paginated Admin lists. */
+const renderAdminPager = (path, query, pagination) => {
+  if (!pagination || pagination.totalPages <= 1) return '';
+  const pageLink = (page, text, disabled = false) => disabled
+    ? `<span class="btn btn-outline" aria-disabled="true">${text}</span>`
+    : `<a class="btn btn-outline" href="#${path}${qstr({ ...query, page })}">${text}</a>`;
+  return `
+    <div class="row between wrap" style="margin-top:16px">
+      <small class="muted">Showing page ${pagination.page} of ${pagination.totalPages} · ${pagination.total} total records</small>
+      <div class="row">
+        ${pageLink(pagination.page - 1, 'Previous', pagination.page <= 1)}
+        ${pageLink(pagination.page + 1, 'Next', pagination.page >= pagination.totalPages)}
+      </div>
+    </div>`;
+};
+
 /* =========================================================
    4. USER MANAGEMENT
    ========================================================= */
 
 /* Displays users and supports searching and filtering. */
 route('/admin/people', async (p, q) => {
-  const { people } = await api('/admin/people' + qstr(q));
-
-  /*
-   * Current behavior:
-   * Status filtering is performed on the returned users in the frontend.
-   * The backend currently limits the result to 200 users.
-   * We will move this filter to the backend in the next backend step.
-   */
-  const filteredPeople = q.status
-    ? people.filter((user) => user.status === q.status)
-    : people;
-
+  const { people, pagination } = await api('/admin/people' + qstr(q));
   const me = getUser();
 
   return AL(
@@ -498,7 +504,7 @@ route('/admin/people', async (p, q) => {
       ${table(
         ['Name', 'Email', 'Role', 'Company', 'Status', ''],
 
-        filteredPeople.map((u) => {
+        people.map((u) => {
           const isSelf = u.id === me.id;
           const buttons = [];
 
@@ -584,6 +590,8 @@ route('/admin/people', async (p, q) => {
 
         'No people found.'
       )}
+
+      ${renderAdminPager('/admin/people', q, pagination)}
     `
   );
 }, R_ADM);
@@ -2097,50 +2105,60 @@ actions.testStore = async () => {
 
 /* Displays Admin activity logs with optional filters. */
 route('/admin/audit', async (p, q) => {
-  const { logs } = await api('/admin/audit' + qstr(q));
+  const { logs, pagination } = await api('/admin/audit' + qstr(q));
 
   return AL(
-    'Activity Logs',
+    'Audit Log',
     'audit',
     `
+      <p class="muted">A chronological record of important administrative actions, including who performed them and which record was affected.</p>
       <form class="toolbar"
             data-submit="admFilter"
             data-to="/admin/audit">
 
         <input
           name="action"
-          placeholder="Action (e.g. company)"
+          placeholder="Search action (e.g. company.approve)"
           value="${esc(q.action || '')}"
+        >
+
+        <input
+          name="entity"
+          placeholder="Record type (e.g. company, user)"
+          value="${esc(q.entity || '')}"
         >
 
         <input
           type="date"
           name="from"
+          aria-label="From date"
           value="${esc(q.from || '')}"
         >
 
         <input
           type="date"
           name="to"
+          aria-label="To date"
           value="${esc(q.to || '')}"
         >
 
-        <button class="btn btn-primary" type="submit">
-          Filter
-        </button>
+        <button class="btn btn-primary" type="submit">Filter</button>
+        <a class="btn btn-outline" href="#/admin/audit">Clear</a>
       </form>
 
       ${table(
-        ['When', 'Who', 'Action', 'Details'],
-
+        ['Date & time', 'Performed by', 'Action', 'Record', 'Details'],
         logs.map((log) => [
           fmtT(log.createdAt),
-          esc(log.actorName || 'system'),
+          esc(log.actorName || 'System'),
           `<code>${esc(log.action)}</code>`,
-          esc(log.detail || '')
+          `${esc(label(log.entity || 'System'))}${log.entityId ? ` #${esc(log.entityId)}` : ''}`,
+          esc(log.detail || '-')
         ]),
-        'No audit entries match.'
+        'No audit entries match these filters.'
       )}
+
+      ${renderAdminPager('/admin/audit', q, pagination)}
     `
   );
 }, R_ADM);

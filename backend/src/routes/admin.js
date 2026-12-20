@@ -315,13 +315,32 @@ r.post('/jobs/:id/reject', async (req, res) => {
 // ---------- People ----------
 r.get('/people', async (req, res) => {
   const where = {};
-  if (req.query.role) where.role = String(req.query.role);
-  if (req.query.q) where.OR = [{ name: { contains: String(req.query.q) } }, { email: { contains: String(req.query.q) } }];
+  const role = req.query.role ? String(req.query.role).toUpperCase() : '';
+  const status = req.query.status ? String(req.query.status).toUpperCase() : '';
+  if (role && !['CANDIDATE', 'COMPANY', 'ADMIN'].includes(role)) throw bad('Invalid user role filter');
+  if (status && !['ACTIVE', 'SUSPENDED', 'BLOCKED'].includes(status)) throw bad('Invalid user status filter');
+  if (role) where.role = role;
+  if (status) where.status = status;
+  if (req.query.q) {
+    const search = String(req.query.q).trim().slice(0, 120);
+    if (search) where.OR = [{ name: { contains: search } }, { email: { contains: search } }];
+  }
+
+  const pageValue = Number.parseInt(String(req.query.page || '1'), 10);
+  const limitValue = Number.parseInt(String(req.query.limit || '50'), 10);
+  const page = Number.isFinite(pageValue) && pageValue > 0 ? pageValue : 1;
+  const limit = Number.isFinite(limitValue) ? Math.min(100, Math.max(1, limitValue)) : 50;
+  const total = await prisma.user.count({ where });
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(page, totalPages);
   const people = await prisma.user.findMany({
-    where, orderBy: { createdAt: 'desc' }, take: 200,
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: (currentPage - 1) * limit,
+    take: limit,
     select: { id: true, name: true, email: true, role: true, status: true, createdAt: true, membership: { select: { company: { select: { id: true, name: true } }, isOwner: true } } }
   });
-  res.json({ people });
+  res.json({ people, pagination: { page: currentPage, limit, total, totalPages } });
 });
 r.get('/people/:id', async (req, res) => {
   const person = await prisma.user.findUnique({
@@ -363,13 +382,37 @@ r.post('/people/:id/remove-admin', async (req, res) => {
 // ---------- Audit log ----------
 r.get('/audit', async (req, res) => {
   const where = {};
-  if (req.query.action) where.action = { contains: String(req.query.action) };
+  if (req.query.action) where.action = { contains: String(req.query.action).trim().slice(0, 120) };
+  if (req.query.entity) where.entity = { contains: String(req.query.entity).trim().slice(0, 80) };
   if (req.query.from || req.query.to) {
     where.createdAt = {};
-    if (req.query.from) where.createdAt.gte = new Date(String(req.query.from));
-    if (req.query.to) { const t = new Date(String(req.query.to)); t.setHours(23, 59, 59, 999); where.createdAt.lte = t; }
+    if (req.query.from) {
+      const from = new Date(`${String(req.query.from)}T00:00:00.000`);
+      if (Number.isNaN(from.getTime())) throw bad('Invalid audit start date');
+      where.createdAt.gte = from;
+    }
+    if (req.query.to) {
+      const to = new Date(`${String(req.query.to)}T23:59:59.999`);
+      if (Number.isNaN(to.getTime())) throw bad('Invalid audit end date');
+      where.createdAt.lte = to;
+    }
+    if (where.createdAt.gte && where.createdAt.lte && where.createdAt.gte > where.createdAt.lte) throw bad('Start date must be on or before end date');
   }
-  res.json({ logs: await prisma.auditLog.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 }) });
+
+  const pageValue = Number.parseInt(String(req.query.page || '1'), 10);
+  const limitValue = Number.parseInt(String(req.query.limit || '50'), 10);
+  const page = Number.isFinite(pageValue) && pageValue > 0 ? pageValue : 1;
+  const limit = Number.isFinite(limitValue) ? Math.min(100, Math.max(1, limitValue)) : 50;
+  const total = await prisma.auditLog.count({ where });
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(page, totalPages);
+  const logs = await prisma.auditLog.findMany({
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: (currentPage - 1) * limit,
+    take: limit
+  });
+  res.json({ logs, pagination: { page: currentPage, limit, total, totalPages } });
 });
 
 // ---------- Assessment bank (published versions are immutable) ----------
