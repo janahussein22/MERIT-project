@@ -114,9 +114,37 @@ r.get('/jobs', async (req, res) => {
   const where = { companyId: cid(req) };
   const status = String(req.query.status || '');
   const q = String(req.query.q || '').trim().slice(0, 150);
+  const type = String(req.query.type || '');
+  const workMode = String(req.query.workMode || '');
+  const deadline = String(req.query.deadline || '');
+  const sort = String(req.query.sort || 'newest');
   if (status) { if (!JOB_STATUSES.includes(status)) throw bad('Invalid job status'); where.status = status; }
+  if (type) {
+    if (!['FULL_TIME', 'PART_TIME', 'INTERNSHIP', 'CONTRACT'].includes(type)) throw bad('Invalid job type');
+    where.type = type;
+  }
+  if (workMode) {
+    if (!['ONSITE', 'REMOTE', 'HYBRID'].includes(workMode)) throw bad('Invalid work mode');
+    where.workMode = workMode;
+  }
+  if (deadline) {
+    const now = new Date();
+    if (deadline === 'soon') {
+      // Keep any explicit status filter; non-published jobs must not appear here.
+      where.AND = [{ status: 'PUBLISHED', closingDate: { gte: now, lte: new Date(now.getTime() + 7 * 86400000) } }];
+    } else if (deadline === 'past') where.closingDate = { lt: now };
+    else if (deadline === 'none') where.closingDate = null;
+    else throw bad('Invalid deadline filter');
+  }
   if (q) where.OR = ['title', 'location', 'specialization'].map((key) => ({ [key]: { contains: q } }));
-  const jobs = await prisma.job.findMany({ where, orderBy: { createdAt: 'desc' }, include: { _count: { select: { applications: true } } } });
+  const orders = {
+    newest: [{ createdAt: 'desc' }, { id: 'desc' }],
+    oldest: [{ createdAt: 'asc' }, { id: 'asc' }],
+    applicants: [{ applications: { _count: 'desc' } }, { createdAt: 'desc' }, { id: 'desc' }],
+    deadline: [{ closingDate: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
+  };
+  if (!Object.hasOwn(orders, sort)) throw bad('Invalid job sort option');
+  const jobs = await prisma.job.findMany({ where, orderBy: orders[sort], include: { _count: { select: { applications: true } } } });
   res.json({ jobs });
 });
 
