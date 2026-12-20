@@ -176,3 +176,37 @@ test('Admin cannot change the reserved system Owner role', async () => {
   assert.equal(response.status, 403);
   assert.match(data.message, /system Owner role cannot be changed/i);
 });
+
+test('Admin can read their own profile and personal notification preferences', async () => {
+  const { response: profileResponse, data: profileData } = await request('/api/admin/profile', { token: adminToken });
+  assert.equal(profileResponse.status, 200);
+  assert.equal(profileData.profile.id, adminId);
+  assert.equal(typeof profileData.profile.name, 'string');
+  assert.equal(typeof profileData.profile.email, 'string');
+  assert.equal(Object.hasOwn(profileData.profile, 'passwordHash'), false);
+
+  const { response: preferencesResponse, data: preferencesData } = await request('/api/admin/notification-preferences', { token: adminToken });
+  assert.equal(preferencesResponse.status, 200);
+  assert.equal(typeof preferencesData.preferences.inApp, 'boolean');
+  assert.equal(typeof preferencesData.preferences.email, 'boolean');
+});
+
+test('Admin notification preferences reject non-boolean values', async () => {
+  const { response, data } = await request('/api/admin/notification-preferences', {
+    token: adminToken,
+    method: 'PUT',
+    body: { inApp: 'yes', email: false }
+  });
+  assert.equal(response.status, 400);
+  assert.match(data.message, /inApp/);
+});
+
+test('Admin profile rejects invalid email addresses', async () => {
+  const { response, data } = await request('/api/admin/profile', {
+    token: adminToken,
+    method: 'PUT',
+    body: { name: 'Test Admin', email: 'not-an-email' }
+  });
+  assert.equal(response.status, 400);
+  assert.match(data.message, /email/i);
+});

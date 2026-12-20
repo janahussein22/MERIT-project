@@ -1910,96 +1910,82 @@ submits.aiBudget = async (data) => {
 
 /* =========================================================
    12. SETTINGS
-   Existing global settings behavior retained for now.
-   We will review account-specific settings separately.
+   Platform controls and personal Admin account settings.
    ========================================================= */
-
-/* Displays the current platform settings. */
 route('/admin/settings', async () => {
-  const { settings: s, help } = await api('/admin/settings');
-
-  const bools = [
-    'talentSearch',
-    'cvUnlock',
-    'jobReview',
-    'trials',
-    'adminGrants',
-    'autoCloseJobs'
-  ];
-
-  const nums = [
-    'freeLiveJobs',
-    'freeSeats',
-    'interviewReminderHours'
-  ];
-
+  const [{ settings: s, help }, { profile }, { preferences }] = await Promise.all([
+    api('/admin/settings'), api('/admin/profile'), api('/admin/notification-preferences')
+  ]);
+  const bools = ['talentSearch', 'cvUnlock', 'jobReview', 'autoCloseJobs'];
   const names = {
-    talentSearch: 'Talent search',
-    cvUnlock: 'CV unlock',
-    jobReview: 'Job review',
-    trials: 'Company trials',
-    adminGrants: 'Admin trial grants',
-    autoCloseJobs: 'Auto-hide jobs after closing date',
-    freeLiveJobs: 'Live jobs without a package',
-    freeSeats: 'Seats without a package',
-    interviewReminderHours: 'Interview reminder (hours before)'
+    talentSearch: 'Talent search', cvUnlock: 'CV unlock', jobReview: 'Job review',
+    autoCloseJobs: 'Auto-hide jobs after closing date'
   };
-
-  return AL(
-    'Settings',
-    'settings',
-    `
-      <form class="form card" data-submit="saveSettings">
-
-        ${bools.map((key) =>
-          field(
-            `<strong>${names[key]}</strong>`,
-            key,
-            {
-              type: 'checkbox',
-              value: s[key],
-              hint: esc(help[key])
-            }
-          )
-        ).join('')}
-
-        <div class="profile-grid">
-          ${nums.map((key) =>
-            field(
-              names[key],
-              key,
-              {
-                type: 'number',
-                value: s[key],
-                hint: esc(help[key])
-              }
-            )
-          ).join('')}
-        </div>
-
-        <button class="btn btn-primary" type="submit">
-          Save Settings
-        </button>
+  return AL('Settings', 'settings', `
+    <section class="card" style="margin-bottom:18px">
+      <h3 style="margin-top:0">Platform Settings</h3>
+      <p class="muted">Control platform-wide candidate visibility, job review and operational reminders.</p>
+      <form class="form" data-submit="saveSettings">
+        ${bools.map((key) => field(`<strong>${names[key]}</strong>`, key, { type: 'checkbox', value: s[key], hint: esc(help[key]) })).join('')}
+        ${field('Interview reminder (hours before)', 'interviewReminderHours', { type: 'number', value: s.interviewReminderHours, hint: esc(help.interviewReminderHours), attrs: 'min="0" step="1"' })}
+        <button class="btn btn-primary" type="submit">Save platform settings</button>
       </form>
-    `
-  );
+    </section>
+
+    <section class="card" style="margin-bottom:18px">
+      <h3 style="margin-top:0">Admin Profile</h3>
+      <p class="muted">Update the name and email address of your administrator account.</p>
+      <form class="form" data-submit="saveAdminProfile">
+        ${field('Full name', 'name', { value: profile.name, required: true })}
+        ${field('Email address', 'email', { type: 'email', value: profile.email, required: true })}
+        <button class="btn btn-primary" type="submit">Save profile</button>
+      </form>
+    </section>
+
+    <section class="card" style="margin-bottom:18px">
+      <h3 style="margin-top:0">Change Password</h3>
+      <form class="form" data-submit="changeAdminPassword">
+        ${field('Current password', 'currentPassword', { type: 'password', required: true })}
+        ${field('New password', 'newPassword', { type: 'password', required: true, hint: 'Use at least 8 characters.' })}
+        <button class="btn btn-primary" type="submit">Change password</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top:0">Notification Preferences</h3>
+      <p class="muted">These preferences are personal to your admin account. Email delivery requires an email provider to be connected.</p>
+      <form class="form" data-submit="saveAdminNotificationPreferences">
+        ${field('In-app notifications', 'inApp', { type: 'checkbox', value: preferences.inApp, hint: 'Receive notifications inside MERIT.' })}
+        ${field('Email notifications', 'email', { type: 'checkbox', value: preferences.email, hint: 'Save your email preference; SMTP delivery is not currently connected.' })}
+        <button class="btn btn-primary" type="submit">Save notification preferences</button>
+      </form>
+    </section>
+  `);
 }, R_ADM);
 
-
-/* Saves changes to the current platform settings. */
 submits.saveSettings = async (data) => {
-  const body = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    body[key] =
-      typeof value === 'boolean'
-        ? value
-        : Number(value);
-  }
-
+  const body = { ...data, interviewReminderHours: Number(data.interviewReminderHours) };
   await put('/admin/settings', body);
+  toast('Platform settings saved');
+  refresh();
+};
 
-  toast('Settings saved and recorded in the audit log');
+submits.saveAdminProfile = async (data) => {
+  await put('/admin/profile', { name: data.name, email: data.email });
+  await refreshUser();
+  toast('Admin profile updated');
+  refresh();
+};
+
+submits.changeAdminPassword = async (data, form) => {
+  await post('/admin/change-password', { currentPassword: data.currentPassword, newPassword: data.newPassword });
+  form.reset();
+  toast('Password changed successfully');
+};
+
+submits.saveAdminNotificationPreferences = async (data) => {
+  await put('/admin/notification-preferences', { inApp: !!data.inApp, email: !!data.email });
+  toast('Notification preferences saved');
 };
 
 
