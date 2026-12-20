@@ -1,0 +1,411 @@
+﻿/* ===== MERIT NEW UI THEME ===== */
+
+:root {
+    --background: #FBF4E6;
+    --primary: #2563EB;
+    --primary-hover: #1E40AF;
+    --accent: #3B82F6;
+    --surface-blue: #DBEAFE;
+    --surface: #FFFCF5;
+
+    --text: #0D0D0D;
+    --text-muted: #646464;
+    --border-muted: #DED6C7;
+
+    --border: 2px solid #0D0D0D;
+    --shadow: 6px 6px 0 #0D0D0D;
+    --radius: 0px;
+
+    --font-en: 'Space Grotesk', sans-serif;
+    --font-ar: 'Alexandria', sans-serif;
+    --transition: 180ms ease;
+
+    /* Compatibility with MERIT */
+    --bg: var(--background);
+    --blue: var(--primary);
+    --blue2: var(--primary-hover);
+    --blue-soft: var(--surface-blue);
+    --blue-line: var(--primary);
+    --navy: var(--text);
+    --navy2: var(--text);
+    --muted: var(--text-muted);
+    --line: var(--border-muted);
+    --gold: var(--accent);
+    --gold2: var(--primary-hover);
+    --gold-soft: var(--surface-blue);
+    --r: var(--radius);
+    --r-sm: var(--radius);
+    --r-lg: var(--radius);
+    --shadow-sm: 3px 3px 0 #0D0D0D;
+}
+
+body {
+    background: var(--background);
+    color: var(--text);
+}
+
+.nav, .footer, .focus-bar {
+    background: var(--surface);
+    border-color: var(--text);
+}
+
+.hero, .cta-box {
+    background: var(--surface-blue);
+    color: var(--text);
+}
+
+.hero::after,
+.cta-box::before {
+    display: none;
+}
+
+.hero h1,
+.hero p,
+.cta-box h2,
+.cta-box p {
+    color: var(--text);
+}
+
+.hero h1 em {
+    color: var(--primary);
+}
+
+.trust {
+    color: var(--text-muted);
+}
+
+.eyebrow {
+    background: var(--surface);
+    color: var(--primary-hover);
+    border: var(--border);
+    border-radius: 0;
+}
+
+.card,
+.job,
+.stat,
+.sidebar,
+.auth,
+.toolbar,
+.hero-card,
+.hero-card .match-card,
+.table-wrap,
+.modal-card,
+.cta-box,
+.kcard,
+.list-item {
+    background: var(--surface);
+    border: var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+.btn {
+    border: var(--border);
+    border-radius: var(--radius);
+    box-shadow: 3px 3px 0 #0D0D0D;
+    transition: var(--transition);
+}
+
+.btn-primary,
+.hero .btn-primary,
+.cta-box .btn {
+    background: var(--primary);
+    color: #FFFFFF;
+    box-shadow: 3px 3px 0 #0D0D0D;
+}
+
+.btn-primary:hover,
+.hero .btn-primary:hover,
+.cta-box .btn:hover {
+    background: var(--primary-hover);
+    color: #FFFFFF;
+    box-shadow: var(--shadow);
+}
+
+.btn-outline,
+.hero .btn-outline {
+    background: var(--surface);
+    color: var(--text);
+    border: var(--border);
+}
+
+.btn-outline:hover,
+.hero .btn-outline:hover {
+    background: var(--surface-blue);
+    color: var(--primary-hover);
+}
+
+.field input,
+.field select,
+.field textarea,
+.toolbar input,
+.toolbar select {
+    background: var(--surface);
+    color: var(--text);
+    border: var(--border);
+    border-radius: var(--radius);
+}
+
+.tag {
+    background: var(--surface-blue);
+    border: 1px solid var(--text);
+    border-radius: 0;
+    color: var(--text);
+}
+
+.icon,
+.col,
+.side-link,
+.logo {
+    border-radius: 0;
+}
+
+.side-link.active {
+    background: var(--primary);
+    color: #FFFFFF;
+}
+
+.auth-wrap {
+    background: var(--background);
+}
+
+.table th {
+    background: var(--surface-blue);
+    color: var(--text);
+}
+
+/* ===== MERIT public home: CV Builder spotlight ===== */
+.navlinks > a.nav-home[aria-current="page"] {
+    background: var(--surface-blue);
+    color: var(--primary-hover);
+    font-weight: 800;
+}
+
+.cv-hero {
+    background: var(--background);
+    padding: 72px 0;
+}
+.cv-hero .hero-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    gap: clamp(30px, 6vw, 80px);
+}
+.cv-hero h1 {
+    font-size: clamp(38px, 5vw, 64px);
+    line-height: 1.1;
+    overflow-wrap: break-word;
+}
+.cv-hero h1 em {
+    color: var(--primary-hover);
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: .12em;
+    text-underline-offset: .13em;
+    text-decoration-skip-ink: auto;
+}
+.cv-hero .hero-actions {
+    flex-wrap: wrap;
+    gap: 14px;
+}
+.cv-hero p.cv-hero-note {
+    font-size: 14px;
+    margin-top: 18px;
+    color: var(--text-muted);
+}
+.cv-hero-note a {
+    color: var(--primary-hover);
+    font-weight: 700;
+    text-decoration: underline;
+}
+.cv-hero .trust { margin-top: 28px; }
+.cv-hero-visual {
+    min-width: 0;
+    padding: clamp(16px, 3vw, 32px);
+    background: var(--surface-blue);
+    border: var(--border);
+    box-shadow: 8px 8px 0 var(--text);
+}
+.cv-hero-visual-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-weight: 800;
+    margin-bottom: 20px;
+}
+.cv-hero-visual-head > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.cv-hero-visual-head svg { width: 23px; height: 23px; color: var(--primary-hover); }
+.cv-hero-preview-label {
+    color: var(--primary-hover);
+    font-size: 11px;
+    letter-spacing: .08em;
+    background: var(--surface);
+    border: 1px solid var(--text);
+    padding: 5px 8px;
+}
+.cv-hero-paper {
+    background: var(--surface);
+    border: var(--border);
+    padding: clamp(16px, 3vw, 26px);
+    box-shadow: 4px 4px 0 var(--text);
+}
+.cv-hero-paper-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 3px solid var(--primary);
+}
+.cv-hero-avatar {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    display: grid;
+    place-items: center;
+    background: var(--primary);
+    color: #fff;
+    border: 1px solid var(--text);
+}
+.cv-hero-avatar svg { width: 27px; height: 27px; }
+.cv-hero-paper-head strong { display: block; font-size: clamp(17px, 2vw, 23px); }
+.cv-hero-paper-head span { display: block; color: var(--text-muted); font-size: 12px; }
+.cv-hero-paper-block { margin-top: 19px; }
+.cv-hero-paper-block > strong { display: block; font-size: 13px; margin-bottom: 9px; }
+.cv-hero-line { display: block; height: 7px; background: #CAD8EF; margin-top: 7px; }
+.cv-hero-line-short { width: 72%; }
+.cv-hero-skills { display: flex; flex-wrap: wrap; gap: 5px; }
+.cv-hero-skills span { border: 1px solid var(--primary-hover); padding: 4px 7px; font-size: 11px; color: var(--primary-hover); background: var(--surface-blue); }
+.cv-hero-steps { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 24px; font-size: 12px; font-weight: 700; }
+.cv-hero-steps span { display: inline-flex; align-items: center; gap: 5px; }
+.cv-hero-steps b { color: var(--primary-hover); }
+.cv-home-jobs { background: var(--surface-blue); }
+.cv-home-jobs-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.cv-home-job-list h3 { margin: 0 0 16px; }
+.cv-home-job-list .match-card a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.cv-home-job-list .match-card a:hover { color: var(--primary-hover); }
+.cv-hero a:focus-visible, .cv-home-jobs a:focus-visible, .nav-home:focus-visible { outline: 3px solid var(--primary-hover); outline-offset: 4px; }
+@media (max-width: 850px) {
+    .cv-hero { padding: 48px 0 56px; }
+    .cv-hero .hero-grid, .cv-home-jobs-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+    .cv-hero .hero-actions .btn { width: 100%; }
+    .cv-hero-visual { box-shadow: 5px 5px 0 var(--text); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cv-hero .btn, .cv-home-jobs .btn, .nav-home { transition: none; }
+}
+
+/* ===== MERIT public motion system (CSS only) ===== */
+/* Default state is visible; motion is an enhancement, never a prerequisite. */
+@keyframes merit-public-rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes merit-public-paper-in {
+    from { opacity: 0; transform: translateY(14px) rotate(-1.5deg); }
+    to { opacity: 1; transform: translateY(0) rotate(0); }
+}
+@keyframes merit-public-line-in {
+    from { transform: scaleX(.08); opacity: .35; }
+    to { transform: scaleX(1); opacity: 1; }
+}
+@keyframes merit-public-mark-in {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    /* Stagger the hero copy and its sample CV. */
+    .cv-hero-copy > * {
+        animation: merit-public-rise 460ms cubic-bezier(.2,.7,.2,1) backwards;
+    }
+    .cv-hero-copy > :nth-child(2) { animation-delay: 65ms; }
+    .cv-hero-copy > :nth-child(3) { animation-delay: 125ms; }
+    .cv-hero-copy > :nth-child(4) { animation-delay: 190ms; }
+    .cv-hero-copy > :nth-child(5) { animation-delay: 235ms; }
+    .cv-hero-copy > :nth-child(6) { animation-delay: 275ms; }
+    .cv-hero-visual { animation: merit-public-rise 480ms ease-out 100ms backwards; }
+    .cv-hero-paper { animation: merit-public-paper-in 540ms cubic-bezier(.2,.7,.2,1) 200ms backwards; }
+    .cv-hero-paper-block { animation: merit-public-rise 360ms ease-out 380ms backwards; }
+    .cv-hero-paper-block:nth-child(3) { animation-delay: 460ms; }
+    .cv-hero-paper-block:nth-child(4) { animation-delay: 540ms; }
+    .cv-hero-line { transform-origin: left center; animation: merit-public-line-in 400ms ease-out 500ms backwards; }
+    .cv-hero-paper-block:nth-child(4) .cv-hero-line { animation-delay: 650ms; }
+    .cv-hero-steps > span { animation: merit-public-rise 320ms ease-out 550ms backwards; }
+    .cv-hero-steps > span:nth-child(2) { animation-delay: 630ms; }
+    .cv-hero-steps > span:nth-child(3) { animation-delay: 710ms; }
+
+    /* Search, public job cards and authentication forms. */
+    .cv-home-jobs-grid > *, .public-motion-platform .cards > .card,
+    .public-motion-cta .cta-box, .public-motion-jobs .toolbar,
+    .public-motion-jobs .jobs > *, .public-motion-details .layout > *,
+    .auth-wrap .auth {
+        animation: merit-public-rise 360ms ease-out backwards;
+    }
+    .cv-home-jobs-grid > :nth-child(2), .public-motion-platform .cards > :nth-child(2),
+    .public-motion-jobs .jobs > :nth-child(2), .public-motion-details .layout > :nth-child(2) { animation-delay: 70ms; }
+    .public-motion-platform .cards > :nth-child(3), .public-motion-jobs .jobs > :nth-child(3) { animation-delay: 140ms; }
+    .public-motion-jobs .jobs > :nth-child(n+4) { animation-delay: 180ms; }
+    .cv-home-job-list .match-card { animation: merit-public-rise 340ms ease-out 100ms backwards; }
+    .cv-home-job-list .match-card:nth-of-type(2) { animation-delay: 160ms; }
+    .cv-home-job-list .match-card:nth-of-type(3) { animation-delay: 220ms; }
+    .auth-wrap .auth .form > * { animation: merit-public-rise 300ms ease-out 55ms backwards; }
+    .auth-wrap .auth .form > :nth-child(n+3) { animation-delay: 110ms; }
+
+    /* Small, responsive navigation and button feedback. */
+    .navlinks > a.nav-home { position: relative; }
+    .navlinks > a.nav-home[aria-current="page"]::after {
+        content: ""; position: absolute; height: 2px; background: var(--primary);
+        left: 12px; right: 12px; bottom: 4px; transform-origin: left center;
+        animation: merit-public-mark-in 250ms ease-out backwards;
+        pointer-events: none;
+    }
+    :is(.cv-hero, .cv-home-jobs, .public-motion-platform, .public-motion-cta,
+        .public-motion-jobs, .public-motion-details, .auth-wrap, .navlinks) .btn {
+        transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease, color 160ms ease;
+    }
+    :is(.cv-home-jobs, .public-motion-jobs, .auth-wrap) :is(input, select, textarea) {
+        transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+    :is(.cv-home-jobs, .public-motion-jobs, .auth-wrap) :is(input, select, textarea):focus {
+        border-color: var(--primary-hover); box-shadow: 0 0 0 3px var(--surface-blue);
+    }
+    .cv-hero .hero-actions .btn > span { display: inline-block; transition: transform 160ms ease; }
+    @media (hover: hover) and (pointer: fine) {
+        :is(.cv-hero, .cv-home-jobs, .public-motion-platform, .public-motion-cta,
+            .public-motion-jobs, .public-motion-details, .auth-wrap, .navlinks) .btn:hover:not(:disabled) {
+            transform: translate(-2px,-2px); box-shadow: 5px 5px 0 var(--text);
+        }
+        .cv-hero .hero-actions .btn:hover > span { transform: translateX(3px); }
+        :is(.cv-home-job-list .match-card, .public-motion-platform .cards > .card, .public-motion-jobs .jobs > .job) {
+            transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+        }
+        :is(.cv-home-job-list .match-card, .public-motion-platform .cards > .card, .public-motion-jobs .jobs > .job):hover {
+            transform: translate(-2px,-2px); box-shadow: 8px 8px 0 var(--text); border-color: var(--primary);
+        }
+    }
+    :is(.cv-hero, .cv-home-jobs, .public-motion-platform, .public-motion-cta,
+        .public-motion-jobs, .public-motion-details, .auth-wrap, .navlinks) .btn:active:not(:disabled) {
+        transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--text);
+    }
+}
+
+.auth-wrap [data-act="publicTogglePassword"][aria-pressed="true"] { background: var(--surface-blue); color: var(--primary-hover); }
+
+/* Respect accessibility preference, including pre-existing transitions in these areas. */
+@media (prefers-reduced-motion: reduce) {
+    :is(.cv-hero, .cv-home-jobs, .public-motion-platform, .public-motion-cta,
+        .public-motion-jobs, .public-motion-details, .auth-wrap, .navlinks),
+    :is(.cv-hero, .cv-home-jobs, .public-motion-platform, .public-motion-cta,
+        .public-motion-jobs, .public-motion-details, .auth-wrap, .navlinks) *,
+    .nav-home::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

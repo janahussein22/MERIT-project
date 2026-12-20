@@ -11,32 +11,66 @@ const jobCard = (j, savedIds = null) => `
     <a class="btn btn-primary" href="#/job/${j.id}">View job</a></div></div></div>`;
 
 // ---------- Home ----------
+const PUBLIC_CV_PATH = '/candidate/documents';
+const publicCvAuthLink = (page) => `#/${page}?next=${encodeURIComponent(PUBLIC_CV_PATH)}`;
+const publicCvDestination = (user) => user?.role === 'CANDIDATE' ? PUBLIC_CV_PATH : homeFor(user);
+
 route('/', async () => {
   let jobs = [];
   try { jobs = (await api('/public/jobs')).jobs.slice(0, 3); } catch { /* home must still load */ }
+  const user = getToken() ? getUser() : null;
+  const cvAction = !user
+    ? `<a class="btn btn-primary" href="${publicCvAuthLink('register')}">Build my CV <span aria-hidden="true">&rarr;</span></a>`
+    : user.role === 'CANDIDATE'
+      ? `<a class="btn btn-primary" href="#${PUBLIC_CV_PATH}">Build my CV <span aria-hidden="true">&rarr;</span></a>`
+      : `<a class="btn btn-primary" href="#${homeFor(user)}">Go to dashboard</a>`;
+  const cvNote = !user
+    ? `<p class="cv-hero-note"><a href="${publicCvAuthLink('register')}">Create account</a> or <a href="${publicCvAuthLink('login')}">log in</a> as a candidate to build your CV.</p>`
+    : user.role === 'CANDIDATE'
+      ? '<p class="cv-hero-note">Your CV uses the information you add to your candidate profile.</p>'
+      : '<p class="cv-hero-note">The CV Builder is available to candidate accounts.</p>';
   return pageWrap(`
-  <section class="hero"><div class="container hero-grid"><div>
-    <span class="eyebrow">Talent deserves recognition.</span>
-    <h1>Hire on <em>merit</em>. Get hired on merit.</h1>
-    <p>MERIT connects candidates and verified companies through a complete hiring workflow: job matching, applicant pipelines, interviews, assessments and transparent tracking.</p>
-    <div class="hero-actions"><a class="btn btn-primary" href="#/jobs">Explore jobs</a><a class="btn btn-outline" href="#/register">Create account</a></div>
-    <form class="form card" data-submit="publicQuickSearch" style="margin-top:20px;text-align:left">
-      <h3 style="margin:0">Find your next job</h3>
-      ${field('Job title or keyword', 'search', { placeholder: 'e.g. Developer' })}
-      ${field('Location', 'location', { placeholder: 'e.g. Cairo' })}
-      <button class="btn btn-primary" type="submit">Search jobs</button>
-    </form>
-    <div class="trust"><span>${icon('review')}Verified employers</span><span>${icon('analytics')}Skill-based matching</span><span>${icon('asm')}Built-in assessments</span></div>
-  </div><div class="hero-card">
-    ${jobs.length ? jobs.map((j) => `<div class="match-card"><div class="match-row"><strong>${esc(j.title)}</strong></div><p class="muted">${esc(j.company.name)} &middot; ${label(j.workMode)}${j.location ? ' &middot; ' + esc(j.location) : ''}</p>${tags((j.skills || []).slice(0, 3).map((s) => s.skill.name))}</div>`).join('') : '<div class="empty">Jobs will appear here once companies publish them.</div>'}
-  </div></div></section>
-  <section class="section"><div class="container"><div class="section-head"><span class="kicker">The platform</span><h2>Everything you need in one place.</h2><p class="section-sub">One platform for candidates, companies and administrators.</p></div>
+  <section class="hero cv-hero" aria-labelledby="cv-hero-title"><div class="container hero-grid">
+    <div class="cv-hero-copy">
+      <span class="eyebrow cv-hero-eyebrow">MERIT &middot; CV Builder</span>
+      <h1 id="cv-hero-title">Build your CV.<br><em>Get hired on merit.</em></h1>
+      <p>Turn your profile, skills, education and experience into a professional CV. Build it with MERIT, preview it, save it to your documents and use it when you apply.</p>
+      <div class="hero-actions">${cvAction}<a class="btn btn-outline" href="#/jobs">Explore jobs</a></div>
+      ${cvNote}
+      <div class="trust"><span>${icon('review')}Verified employers</span><span>${icon('analytics')}Skill-based matching</span><span>${icon('asm')}Built-in assessments</span></div>
+    </div>
+    <div class="cv-hero-visual" aria-label="Illustration of a sample CV">
+      <div class="cv-hero-visual-head"><span>${icon('docs')} CV Builder</span><span class="cv-hero-preview-label">SAMPLE CV</span></div>
+      <div class="cv-hero-paper">
+        <div class="cv-hero-paper-head"><div class="cv-hero-avatar" aria-hidden="true">${icon('profile')}</div><div><strong>Your Name</strong><span>Your professional headline</span></div></div>
+        <div class="cv-hero-paper-block"><strong>Professional summary</strong><span class="cv-hero-line"></span><span class="cv-hero-line cv-hero-line-short"></span></div>
+        <div class="cv-hero-paper-block"><strong>Skills</strong><div class="cv-hero-skills"><span>Technical</span><span>Communication</span><span>Problem solving</span></div></div>
+        <div class="cv-hero-paper-block"><strong>Experience &amp; education</strong><span class="cv-hero-line"></span><span class="cv-hero-line cv-hero-line-short"></span></div>
+      </div>
+      <div class="cv-hero-steps"><span><b>01</b> Complete profile</span><span><b>02</b> Build CV</span><span><b>03</b> Apply</span></div>
+    </div>
+  </div></section>
+  <section class="section cv-home-jobs" aria-labelledby="cv-home-jobs-title"><div class="container">
+    <div class="section-head"><span class="kicker">Your next opportunity</span><h2 id="cv-home-jobs-title">Find your next job</h2><p class="section-sub">Explore published jobs from verified companies.</p></div>
+    <div class="cv-home-jobs-grid">
+      <form class="form card" data-submit="publicQuickSearch">
+        <h3 style="margin:0">Quick job search</h3>
+        ${field('Job title or keyword', 'search', { placeholder: 'e.g. Developer' })}
+        ${field('Location', 'location', { placeholder: 'e.g. Cairo' })}
+        <button class="btn btn-primary" type="submit">Search jobs</button>
+      </form>
+      <div class="hero-card cv-home-job-list"><h3>Latest jobs</h3>
+        ${jobs.length ? jobs.map((j) => `<div class="match-card"><div class="match-row"><strong><a href="#/job/${j.id}">${esc(j.title)}</a></strong></div><p class="muted">${esc(j.company.name)} &middot; ${label(j.workMode)}${j.location ? ' &middot; ' + esc(j.location) : ''}</p>${tags((j.skills || []).slice(0, 3).map((s) => s.skill.name))}</div>`).join('') : '<div class="empty">Jobs will appear here once companies publish them.</div>'}
+      </div>
+    </div>
+  </div></section>
+  <section class="section public-motion-platform"><div class="container"><div class="section-head"><span class="kicker">The platform</span><h2>Everything you need in one place.</h2><p class="section-sub">One platform for candidates, companies and administrators.</p></div>
   <div class="cards">
-    <div class="card"><div class="icon">${icon('profile')}</div><h3>For candidates</h3><p class="muted">Build a profile, upload CVs, get a skill match score, apply, take assessments and track every step.</p></div>
+    <div class="card"><div class="icon">${icon('profile')}</div><h3>For candidates</h3><p class="muted">Build a profile, generate a CV with the CV Builder, upload documents, get a skill match score, apply, take assessments and track every step.</p></div>
     <div class="card"><div class="icon">${icon('companies')}</div><h3>For companies</h3><p class="muted">Verified employer pages, job publishing, applicant pipeline, interviews, team roles and analytics.</p></div>
     <div class="card"><div class="icon">${icon('review')}</div><h3>For admins</h3><p class="muted">Verify companies, review jobs, manage plans, trials, notifications and see a full audit log.</p></div>
   </div></div></section>
-  <section class="cta"><div class="container"><div class="cta-box"><div><h2>Talent deserves recognition.</h2><p>Join MERIT and let skills do the talking.</p></div><a class="btn" href="#/register">Get started</a></div></div></section>`);
+  <section class="cta public-motion-cta"><div class="container"><div class="cta-box"><div><h2>Talent deserves recognition.</h2><p>Join MERIT and let skills do the talking.</p></div><a class="btn" href="#/register">Get started</a></div></div></section>`);
 });
 
 // Quick search from the home page uses the existing public job filters.
@@ -57,7 +91,7 @@ route('/jobs', async (p, q) => {
   const u = getUser();
   let saved = null;
   if (u?.role === 'CANDIDATE') { try { saved = (await api('/candidate/saved')).ids; } catch { saved = null; } }
-  return pageWrap(`<main class="dash"><div class="container"><div class="dash-head"><div><h1>Find a job</h1><p class="muted">Only published jobs from verified companies are listed.</p></div></div>
+  return pageWrap(`<main class="dash public-motion-jobs"><div class="container"><div class="dash-head"><div><h1>Find a job</h1><p class="muted">Only published jobs from verified companies are listed.</p></div></div>
   <form class="toolbar" data-submit="jobFilters">
     <input name="search" placeholder="Search title or keyword" value="${esc(q.search || '')}">
     <input name="location" placeholder="Location" value="${esc(q.location || '')}">
@@ -105,7 +139,7 @@ route('/job/:id', async ({ id }) => {
           <button class="btn btn-primary" type="submit">Apply now</button></form>
           <div style="margin-top:10px">${btn(saved.ids.includes(job.id) ? 'Saved' : 'Save job', 'toggleSave', { id: job.id, saved: saved.ids.includes(job.id) ? 1 : 0 })}</div>`;
   }
-  return pageWrap(`<main class="dash"><div class="container"><div class="layout" style="grid-template-columns:1fr 340px">
+  return pageWrap(`<main class="dash public-motion-details"><div class="container"><div class="layout" style="grid-template-columns:1fr 340px">
     <section class="content"><div class="card"><h1 style="margin-top:0">${esc(job.title)}</h1>
       <div class="company"><a href="#/companies/${job.company.id}">${esc(job.company.name)}</a>${job.location ? ' &middot; ' + esc(job.location) : ''}</div>
       <div class="tags"><span class="tag">${label(job.type)}</span><span class="tag">${label(job.workMode)}</span>${job.specialization ? `<span class="tag">${esc(job.specialization)}</span>` : ''}${job.closingDate ? `<span class="tag">Closes ${fmt(job.closingDate)}</span>` : ''}</div>
@@ -179,25 +213,25 @@ actions.publicTogglePassword = (el) => {
 };
 
 route('/login', async (p, q) => {
-  if (getUser() && getToken()) { location.hash = '#' + homeFor(getUser()); return ''; }
+  if (getUser() && getToken()) { location.hash = '#' + (q.next === PUBLIC_CV_PATH ? publicCvDestination(getUser()) : homeFor(getUser())); return ''; }
   return authPage(`<h1>Welcome back</h1><p class="muted">Sign in to your MERIT account.</p>
   <form class="form" data-submit="login" data-next="${esc(q.next || '')}">${field('Email', 'email', { type: 'email', required: true })}${field('Password', 'password', { type: 'password', required: true })}
   ${publicPasswordToggle()}
   <button class="btn btn-primary" type="submit">Log in</button></form>
-  <p class="muted">New here? <a href="#/register">Create an account</a></p>
-  <details class="demo"><summary>Demo accounts (password: Password123)</summary><small>admin@hirebridge.local<br>company@hirebridge.local<br>candidate@hirebridge.local</small></details>`);
+  <p class="muted">New here? <a href="${q.next === PUBLIC_CV_PATH ? publicCvAuthLink('register') : '#/register'}">Create an account</a></p>`);
 });
 submits.login = async (d, form) => {
   const { token, user } = await post('/auth/login', { email: d.email, password: d.password });
   setSession(token, user);
   const next = form.dataset.next;
-  location.hash = '#' + (next && next.startsWith('/') ? next : homeFor(user));
+  location.hash = '#' + (next === PUBLIC_CV_PATH ? publicCvDestination(user) : next && next.startsWith('/') ? next : homeFor(user));
 };
 
-route('/register', async () => {
-  if (getUser() && getToken()) { location.hash = '#' + homeFor(getUser()); return ''; }
+route('/register', async (p, q) => {
+  const next = q.next === PUBLIC_CV_PATH ? PUBLIC_CV_PATH : '';
+  if (getUser() && getToken()) { location.hash = '#' + (next ? publicCvDestination(getUser()) : homeFor(getUser())); return ''; }
   return authPage(`<h1>Create your account</h1><p class="muted">Join as a candidate or register your company.</p>
-  <form class="form" data-submit="register">
+  <form class="form" data-submit="register" data-next="${esc(next)}">
     ${field('I am a', 'role', { options: [['CANDIDATE', 'Candidate looking for a job'], ['COMPANY', 'Company hiring talent']], attrs: 'data-toggle-company' })}
     ${field('Your name', 'name', { required: true })}
     <div id="companyField" class="hidden">${field('Company name', 'companyName')}</div>
@@ -205,15 +239,15 @@ route('/register', async () => {
     ${field('Password', 'password', { type: 'password', required: true, hint: 'At least 8 characters' })}
   ${publicPasswordToggle()}
     <button class="btn btn-primary" type="submit">Create account</button></form>
-  <p class="muted">Already registered? <a href="#/login">Log in</a></p>`);
+  <p class="muted">Already registered? <a href="${next ? publicCvAuthLink('login') : '#/login'}">Log in</a></p>`);
 });
 document.addEventListener('change', (e) => {
   if (e.target.matches('[data-toggle-company]')) $('#companyField')?.classList.toggle('hidden', e.target.value !== 'COMPANY');
 });
-submits.register = async (d) => {
+submits.register = async (d, form) => {
   const { token, user } = await post('/auth/register', d);
   setSession(token, user);
-  location.hash = '#' + homeFor(user);
+  location.hash = '#' + (form?.dataset?.next === PUBLIC_CV_PATH ? publicCvDestination(user) : homeFor(user));
   router();
 };
 
