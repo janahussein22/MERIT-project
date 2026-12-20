@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
-import { parse, bad, conflict, notFound, forbidden, toId, unjson } from '../lib/http.js';
+import { parse, bad, conflict, notFound, forbidden, toId, unjson, HttpError } from '../lib/http.js';
 import { auth, roles } from '../middleware/auth.js';
 import { ALL_PERMS, PERMISSIONS, rolePerms } from '../lib/perms.js';
 import { audit } from '../lib/audit.js';
@@ -40,6 +41,66 @@ r.get('/integrations', async (req, res) => {
     { name: 'Learning courses', mode: 'local', state: 'ok', note: 'Simulated progress.' },
     { name: 'Store / billing', mode: 'not connected', state: s.storeUrl ? 'configured' : 'off', note: 'Payments are test data only. Nothing is connected to a live store.' }
   ] });
+});
+
+// ---------- Admin account settings ----------
+r.get('/profile', async (req, res) => {
+  res.json({ profile: { id: req.user.id, name: req.user.name, email: req.user.email } });
+});
+
+r.put('/profile', async (req, res) => {
+  const data = parse(z.object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+    email: z.email('Enter a valid email address').transform((value) => value.toLowerCase())
+  }), req.body);
+  try {
+    const profile = await prisma.user.update({
+      where: { id: req.user.id },
+      data: { name: data.name, email: data.email },
+      select: { id: true, name: true, email: true }
+    });
+    await audit(req, 'admin.profile.update', 'user', profile.id, 'Admin profile updated');
+    res.json({ profile });
+  } catch (error) {
+    if (error?.code === 'P2002') throw conflict('This email address is already in use');
+    throw error;
+  }
+});
+
+r.post('/change-password', async (req, res) => {
+  const data = parse(z.object({
+    currentPassword: z.string().min(1, 'Current password is required').max(100),
+    newPassword: z.string().min(8, 'New password must be at least 8 characters').max(100)
+  }), req.body);
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+  if (!user || !(await bcrypt.compare(data.currentPassword, user.passwordHash))) {
+    throw new HttpError(400, 'Current password is incorrect');
+  }
+  if (await bcrypt.compare(data.newPassword, user.passwordHash)) throw bad('New password must be different from the current password');
+  const passwordHash = await bcrypt.hash(data.newPassword, 12);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  await audit(req, 'admin.password.change', 'user', user.id, 'Admin password changed');
+  res.json({ ok: true });
+});
+
+const DEFAULT_ADMIN_NOTIFICATION_PREFERENCES = { inApp: true, email: false };
+const adminNotificationKey = (userId) => `adminNotificationPreferences:${userId}`;
+r.get('/notification-preferences', async (req, res) => {
+  const row = await prisma.setting.findUnique({ where: { key: adminNotificationKey(req.user.id) } });
+  let preferences = DEFAULT_ADMIN_NOTIFICATION_PREFERENCES;
+  if (row) { try { preferences = { ...preferences, ...JSON.parse(row.value) }; } catch { /* use defaults */ } }
+  res.json({ preferences });
+});
+
+r.put('/notification-preferences', async (req, res) => {
+  const preferences = parse(z.object({ inApp: z.boolean(), email: z.boolean() }), req.body);
+  await prisma.setting.upsert({
+    where: { key: adminNotificationKey(req.user.id) },
+    update: { value: JSON.stringify(preferences) },
+    create: { key: adminNotificationKey(req.user.id), value: JSON.stringify(preferences) }
+  });
+  await audit(req, 'admin.notification-preferences.update', 'user', req.user.id, JSON.stringify(preferences));
+  res.json({ preferences });
 });
 
 // ---------- Settings ----------
