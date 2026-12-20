@@ -210,3 +210,31 @@ test('Admin profile rejects invalid email addresses', async () => {
   assert.equal(response.status, 400);
   assert.match(data.message, /email/i);
 });
+
+
+test('Admin people filters include status and return pagination metadata', async () => {
+  const { response, data } = await request('/api/admin/people?status=ACTIVE&limit=1&page=1', { token: adminToken });
+  assert.equal(response.status, 200);
+  assert.equal(data.people.length <= 1, true);
+  assert.ok(data.people.every((person) => person.status === 'ACTIVE'));
+  assert.equal(data.pagination.page, 1);
+  assert.equal(data.pagination.limit, 1);
+  assert.equal(typeof data.pagination.total, 'number');
+  assert.equal(typeof data.pagination.totalPages, 'number');
+});
+
+test('Admin people rejects an unsupported status filter', async () => {
+  const { response, data } = await request('/api/admin/people?status=UNKNOWN', { token: adminToken });
+  assert.equal(response.status, 400);
+  assert.match(data.message, /status/i);
+});
+
+test('Admin audit log supports entity filtering and pagination metadata', async () => {
+  const { response, data } = await request('/api/admin/audit?entity=user&limit=5&page=1', { token: adminToken });
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(data.logs));
+  assert.equal(data.logs.length <= 5, true);
+  assert.equal(data.pagination.page, 1);
+  assert.equal(data.pagination.limit, 5);
+  assert.equal(typeof data.pagination.total, 'number');
+});
