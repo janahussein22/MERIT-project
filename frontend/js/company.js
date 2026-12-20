@@ -279,15 +279,101 @@ submits.talentSearch = async (d) => { location.hash = '#/company/talent' + (d.q 
 actions.unlock = async (el) => { if (!confirm('Unlock this candidate? This uses one CV unlock credit.')) return; await post(`/company/talent/${el.dataset.id}/unlock`); toast('Unlocked'); refresh(); };
 
 // ---------- Analytics ----------
+// Visual analytics: native Canvas and CSS; no chart library or CDN dependency.
+const recruitmentSeries = [
+  { key: 'applications', label: 'Applications received', color: '#2563eb' },
+  { key: 'interviews', label: 'Interviews created', color: '#0f766e' }
+];
+const stageChartColors = ['#2563eb', '#0f766e', '#7c3aed', '#bb6908', '#287a40', '#b42318', '#64748b'];
+const chartRange = (row) => row.start === row.end ? row.start : row.start + ' – ' + row.end;
+const chartScale = (trend) => Math.max(1, ...trend.flatMap(row => recruitmentSeries.map(s => row[s.key] || 0)));
+const recruitmentLegend = () => '<div class="row wrap" style="gap:16px;margin:10px 0">' + recruitmentSeries.map(s =>
+  `<span><span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${s.color};margin-right:6px"></span>${esc(s.label)}</span>`).join('') + '</div>';
+
+function recruitmentLineChart(trend) {
+  // Render at a fixed high resolution before the router inserts the responsive image.
+  const canvas = document.createElement('canvas');
+  canvas.width = 960; canvas.height = 370;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return recruitmentBarChart(trend);
+  const styles = getComputedStyle(document.documentElement);
+  const muted = styles.getPropertyValue('--muted').trim() || '#5b6780';
+  const grid = styles.getPropertyValue('--line').trim() || '#e3e8f1';
+  const left = 64, right = 935, top = 24, bottom = 302;
+  const step = Math.max(1, Math.ceil(chartScale(trend) / 4));
+  const max = step * 4;
+  const x = i => trend.length === 1 ? (left + right) / 2 : left + i * (right - left) / (trend.length - 1);
+  const y = value => bottom - value * (bottom - top) / max;
+  ctx.font = '15px Inter, Arial, sans-serif';
+  ctx.lineWidth = 1; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let i = 0; i <= 4; i++) {
+    const value = i * step, py = y(value);
+    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(left, py); ctx.lineTo(right, py); ctx.stroke();
+    ctx.fillStyle = muted; ctx.fillText(String(value), left - 10, py);
+  }
+  ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+  const every = Math.max(1, Math.ceil(trend.length / 6));
+  trend.forEach((row, i) => {
+    const last = trend.length - 1;
+    if (i === 0 || i === last || (i % every === 0 && last - i >= every)) {
+      ctx.fillStyle = muted; ctx.fillText(row.start.slice(5), x(i), bottom + 13);
+    }
+  });
+  ctx.fillStyle = muted; ctx.fillText('Period start (UTC)', (left + right) / 2, bottom + 39);
+  for (const series of recruitmentSeries) {
+    ctx.strokeStyle = series.color; ctx.fillStyle = series.color; ctx.lineWidth = 3;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath();
+    trend.forEach((row, i) => { if (i === 0) ctx.moveTo(x(i), y(row[series.key])); else ctx.lineTo(x(i), y(row[series.key])); });
+    ctx.stroke();
+    trend.forEach((row, i) => { ctx.beginPath(); ctx.arc(x(i), y(row[series.key]), 4, 0, 2 * Math.PI); ctx.fill(); });
+  }
+  return `<img src="${canvas.toDataURL('image/png')}" alt="Line chart of applications received and interviews created over the selected UTC period. Exact values are in chart data below." style="display:block;width:100%;height:auto;max-width:960px;margin:0 auto">`;
+}
+
+function recruitmentBarChart(trend) {
+  const max = chartScale(trend);
+  return `<div style="overflow-x:auto"><div role="img" aria-label="Grouped column chart of applications received and interviews created; exact values follow" style="display:grid;grid-template-columns:repeat(${trend.length},minmax(44px,1fr));gap:6px;min-width:${Math.max(420, trend.length * 48)}px;padding:12px 0 4px">
+    ${trend.map(row => `<div style="min-width:0;text-align:center"><div style="height:200px;display:flex;align-items:flex-end;justify-content:center;gap:4px;border-bottom:1px solid var(--line)">${recruitmentSeries.map(s => `<div title="${esc(chartRange(row) + ' · ' + s.label + ': ' + row[s.key])}" style="width:36%;max-width:26px;height:${(row[s.key] / max) * 100}%;background:${s.color};border-radius:4px 4px 0 0"></div>`).join('')}</div><small class="muted" title="${esc(chartRange(row))}">${esc(row.start.slice(5))}</small></div>`).join('')}
+  </div></div>`;
+}
+
+function recruitmentStageChart(byStage) {
+  const stages = companyStages.map((key, i) => ({ key, count: byStage[key] || 0, color: stageChartColors[i % stageChartColors.length] }));
+  const total = stages.reduce((n, s) => n + s.count, 0);
+  let start = 0;
+  const stops = stages.filter(s => s.count > 0).map(s => {
+    const end = start + s.count / total * 100;
+    const segment = `${s.color} ${start}% ${Math.min(100, end)}%`;
+    start = end;
+    return segment;
+  });
+  const background = total ? 'conic-gradient(' + stops.join(', ') + ')' : 'var(--line, #e3e8f1)';
+  return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:24px">
+    <div role="img" aria-label="${esc(total + ' total applications distributed by current stage')}" style="width:210px;height:210px;flex:0 0 210px;border-radius:50%;background:${background};display:grid;place-items:center">
+      <div style="width:140px;height:140px;background:var(--white,#fff);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center"><strong style="font-size:30px">${total}</strong><span class="muted">Applications</span></div>
+    </div>
+    <div style="flex:1;min-width:230px">${stages.map(s => `<div class="row between" style="gap:8px;margin:7px 0"><span><span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${s.color};margin-right:7px"></span>${esc(STAGE_LABEL[s.key] || label(s.key))}</span><strong>${s.count} (${companyPct(s.count, total)}%)</strong></div>`).join('')}</div>
+  </div>`;
+}
+
+function recruitmentActivity(d, chart) {
+  const trend = d.trend || [];
+  if (!trend.length) return '<p class="muted">Trend data unavailable. Restart the updated backend and apply the date range again.</p>';
+  return `${recruitmentLegend()}<p class="muted">Each point represents up to ${d.bucketDays} UTC day(s).</p>${chart === 'bars' ? recruitmentBarChart(trend) : recruitmentLineChart(trend)}
+    <details style="margin-top:12px"><summary>View chart data</summary>${table(['From (UTC)', 'To (UTC)', 'Applications', 'Interviews created'], trend.map(row => [esc(row.start), esc(row.end), row.applications, row.interviews]), 'No activity.')}</details>`;
+}
+
 route('/company/analytics', async (p, q) => {
   const d = await api(companyURL('/company/analytics', { from: q.from, to: q.to }));
   const max = Math.max(1, ...d.perJob.map((j) => j.count));
   const hired = d.byStage.HIRED || 0;
+  const chart = q.chart === 'bars' ? 'bars' : 'line';
   window.__companyAnalytics = d;
-  return CL('Company analytics', 'analytics', `<form class="toolbar" data-submit="period"><label class="muted">From (UTC)</label><input type="date" name="from" value="${toDateInput(d.from)}" required><label class="muted">To (UTC)</label><input type="date" name="to" value="${toDateInput(d.to)}" required><button class="btn btn-primary" type="submit">Apply</button>${companyLink('Last 30 days', '/company/analytics')}</form>
+  return CL('Company analytics', 'analytics', `<form class="toolbar" data-submit="period"><label class="muted">From (UTC)</label><input type="date" name="from" value="${toDateInput(d.from)}" required><label class="muted">To (UTC)</label><input type="date" name="to" value="${toDateInput(d.to)}" required>${companySelect('chart', [['line', 'Line chart'], ['bars', 'Grouped column chart']], chart, 'Activity chart type')}<button class="btn btn-primary" type="submit">Apply</button>${companyLink('Last 30 days', '/company/analytics')}</form>
   <div class="grid-4">${stat('Applications', d.applications)}${stat('Interviews created', d.interviews)}${stat('Average skill match', d.averageMatch != null ? d.averageMatch + '%' : 'N/A')}${stat('Currently hired', hired)}</div>
   <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Hiring conversion</h3><p><strong>${d.applications ? companyPct(hired, d.applications) + '%' : 'N/A'}</strong> of applications received in the selected period are currently hired.</p><p class="muted">Stages reflect current application status, not historical transitions. Interviews count records created during the period independently. Average match excludes missing scores.</p></div>
-  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications by stage</h3>${companyStages.map((s) => `<div class="bar-row"><span>${stagePill(s)}</span><div class="bar"><span style="width:${companyPct(d.byStage[s] || 0, d.applications)}%"></span></div><strong>${d.byStage[s] || 0}</strong></div>`).join('')}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Recruitment activity</h3>${recruitmentActivity(d, chart)}</div>
+  <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications by current stage</h3>${recruitmentStageChart(d.byStage)}</div>
   <div class="card" style="margin-top:18px"><h3 style="margin-top:0">Applications per job</h3>${d.perJob.length ? d.perJob.map((j) => `<div class="bar-row"><span>${esc(j.title)}</span><div class="bar"><span style="width:${(j.count / max) * 100}%"></span></div><strong>${j.count}</strong></div>`).join('') : '<p class="muted">No applications in this period.</p>'}</div>`, btn('Export CSV', 'companyExportAnalytics'));
 }, R_COMP);
 submits.period = (d) => { if (!d.from || !d.to || d.from > d.to) throw new Error('Choose a valid period'); companyFilter('/company/analytics', d); };
@@ -296,7 +382,7 @@ const companyCSVCell = (value) => { let v = String(value ?? ''); if (/^[\s]*[=+\
 actions.companyExportAnalytics = () => {
   const d = window.__companyAnalytics;
   if (!d) throw new Error('Open analytics first');
-  const rows = [['Category', 'Metric', 'Value'], ['Period UTC', 'From', toDateInput(d.from)], ['Period UTC', 'To', toDateInput(d.to)], ['Summary', 'Applications', d.applications], ['Summary', 'Interviews created', d.interviews], ['Summary', 'Average skill match (%)', d.averageMatch ?? 'N/A'], ['Summary', 'Currently hired (%)', d.applications ? companyPct(d.byStage.HIRED || 0, d.applications) : 'N/A'], ...companyStages.map((s) => ['Stage', s, d.byStage[s] || 0]), ...d.perJob.map((j) => ['Job', j.title, j.count])];
+  const rows = [['Category', 'Metric', 'Value'], ['Period UTC', 'From', toDateInput(d.from)], ['Period UTC', 'To', toDateInput(d.to)], ['Summary', 'Applications', d.applications], ['Summary', 'Interviews created', d.interviews], ['Summary', 'Average skill match (%)', d.averageMatch ?? 'N/A'], ['Summary', 'Currently hired (%)', d.applications ? companyPct(d.byStage.HIRED || 0, d.applications) : 'N/A'], ...companyStages.map((s) => ['Stage', s, d.byStage[s] || 0]), ...d.perJob.map((j) => ['Job', j.title, j.count]), ...(d.trend || []).flatMap(row => [['Activity applications', chartRange(row), row.applications], ['Activity interviews created', chartRange(row), row.interviews]])];
   const blob = new Blob(['\uFEFF' + rows.map((r) => r.map(companyCSVCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `merit-company-analytics-${toDateInput(d.from)}-${toDateInput(d.to)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Analytics exported');
 };
