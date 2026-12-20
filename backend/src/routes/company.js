@@ -413,22 +413,50 @@ r.post('/talent/:id/unlock', perm('talent.view'), async (req, res) => {
 });
 
 // ---------- Analytics ----------
+// Use UTC buckets, with at most 30 chart points even for long date ranges.
+// Individual timestamps are grouped by Prisma; no candidate details leave the API.
+function analyticsTrend(from, to, applicationTimes, interviewTimes) {
+  const dayMs = 86400000;
+  const days = Math.floor((to.getTime() - from.getTime()) / dayMs) + 1;
+  const bucketDays = Math.max(1, Math.ceil(days / 30));
+  const width = bucketDays * dayMs;
+  const trend = Array.from({ length: Math.ceil(days / bucketDays) }, (_, i) => ({
+    start: new Date(from.getTime() + i * width).toISOString().slice(0, 10),
+    end: new Date(Math.min(to.getTime(), from.getTime() + (i + 1) * width - 1)).toISOString().slice(0, 10),
+    applications: 0, interviews: 0
+  }));
+  for (const [groups, field, metric] of [
+    [applicationTimes, 'appliedAt', 'applications'],
+    [interviewTimes, 'createdAt', 'interviews']
+  ]) {
+    for (const row of groups) {
+      const index = Math.floor((row[field].getTime() - from.getTime()) / width);
+      if (trend[index]) trend[index][metric] += row._count;
+    }
+  }
+  return { trend, bucketDays };
+}
+
 r.get('/analytics', perm('analytics.view'), async (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const to = dateOnly(req.query.to || today, true);
   const from = dateOnly(req.query.from || new Date(to.getTime() - 29 * 86400000).toISOString().slice(0, 10));
   if (from > to) throw bad('Choose a valid period');
   const where = { job: { companyId: cid(req) }, appliedAt: { gte: from, lte: to } };
-  const [apps, byStage, perJob, avg, interviews] = await Promise.all([
-    prisma.application.count({ where }),
+  const [byStage, perJob, avg, applicationTimes, interviewTimes] = await Promise.all([
     prisma.application.groupBy({ by: ['stage'], where, _count: true }),
     prisma.application.groupBy({ by: ['jobId'], where, _count: true }),
     prisma.aIAnalysis.aggregate({ where: { application: where }, _avg: { score: true } }),
-    prisma.interview.count({ where: { createdAt: { gte: from, lte: to }, application: { job: { companyId: cid(req) } } } })
+    prisma.application.groupBy({ by: ['appliedAt'], where, _count: true }),
+    prisma.interview.groupBy({ by: ['createdAt'], where: { createdAt: { gte: from, lte: to }, application: { job: { companyId: cid(req) } } }, _count: true })
   ]);
+  const { trend, bucketDays } = analyticsTrend(from, to, applicationTimes, interviewTimes);
+  // Derive totals from the same buckets so the chart always reconciles.
+  const apps = trend.reduce((n, row) => n + row.applications, 0);
+  const interviews = trend.reduce((n, row) => n + row.interviews, 0);
   const jobs = await prisma.job.findMany({ where: { id: { in: perJob.map((p) => p.jobId) } }, select: { id: true, title: true } });
   res.json({
-    from, to, applications: apps, interviews,
+    from, to, applications: apps, interviews, trend, bucketDays,
     averageMatch: avg._avg.score != null ? Math.round(avg._avg.score) : null,
     byStage: Object.fromEntries(byStage.map((s) => [s.stage, s._count])),
     perJob: perJob.map((p) => ({ id: p.jobId, title: jobs.find((j) => j.id === p.jobId)?.title || '(deleted)', count: p._count })).sort((a, b) => b.count - a.count)
