@@ -68,16 +68,33 @@ submits.uploadLogo = async (d, form) => {
 
 // ---------- Jobs ----------
 // Closing-soon helpers: warn the company about published jobs that close within 7 days.
-const daysLeft = (j) => (j.closingDate ? Math.ceil((new Date(j.closingDate) - Date.now()) / 86400000) : null);
-const isClosingSoon = (j) => j.status === 'PUBLISHED' && daysLeft(j) !== null && daysLeft(j) >= 0 && daysLeft(j) <= 7;
-const closingBadge = (j) => (isClosingSoon(j) ? ' ' + pill(daysLeft(j) === 0 ? 'Closes today' : `Closes in ${daysLeft(j)} day(s)`, 'st-OFFER') : '');
+const daysLeft = (j, now = Date.now()) => {
+  if (!j.closingDate) return null;
+  const closing = new Date(j.closingDate);
+  if (!Number.isFinite(closing.getTime())) return null;
+  // Display calendar days in UTC, consistent with the closing date field.
+  return Math.round((Date.parse(closing.toISOString().slice(0, 10)) - Date.parse(new Date(now).toISOString().slice(0, 10))) / 86400000);
+};
+const isClosingSoon = (j, now = Date.now()) => {
+  const end = j.closingDate ? new Date(j.closingDate).getTime() : NaN;
+  return j.status === 'PUBLISHED' && end >= now && end <= now + 7 * 86400000;
+};
+const closingBadge = (j) => {
+  const now = Date.now();
+  return isClosingSoon(j, now) ? ' ' + pill(daysLeft(j, now) === 0 ? 'Closes today' : `Closes in ${daysLeft(j, now)} day(s)`, 'st-OFFER') : '';
+};
 const closingWarning = (jobs) => { const n = jobs.filter(isClosingSoon).length; return n ? `<div class="alert warn">${n} published job(s) will close within 7 days.</div>` : ''; };
 route('/company/jobs', async (p, q) => {
   await refreshUser();
-  const { jobs } = await api(companyURL('/company/jobs', { q: q.q, status: q.status }));
+  const { jobs } = await api(companyURL('/company/jobs', { q: q.q, status: q.status, type: q.type, workMode: q.workMode, deadline: q.deadline, sort: q.sort }));
   const mng = can('jobs.manage');
   return CL('My jobs', 'jobs', `${verifyBanner()}${closingWarning(jobs)}
-  <form class="toolbar" data-submit="companyJobFilters"><input type="search" name="q" value="${esc(q.q)}" placeholder="Search title, location, specialization" aria-label="Search jobs">${companySelect('status', [['', 'All statuses'], ...companyJobStatuses.map((s) => [s, label(s)])], q.status, 'Job status')}<button class="btn btn-primary" type="submit">Filter</button>${companyLink('Reset', '/company/jobs')}</form>
+  <form class="toolbar" data-submit="companyJobFilters"><input type="search" name="q" value="${esc(q.q)}" placeholder="Search title, location, specialization" aria-label="Search jobs">${companySelect('status', [['', 'All statuses'], ...companyJobStatuses.map((s) => [s, label(s)])], q.status, 'Job status')}
+    ${companySelect('type', [['', 'All job types'], ...['FULL_TIME', 'PART_TIME', 'INTERNSHIP', 'CONTRACT'].map((s) => [s, label(s)])], q.type, 'Job type')}
+    ${companySelect('workMode', [['', 'All work modes'], ...['ONSITE', 'REMOTE', 'HYBRID'].map((s) => [s, label(s)])], q.workMode, 'Work mode')}
+    ${companySelect('deadline', [['', 'All deadlines'], ['soon', 'Closing in 7 days (published)'], ['past', 'Past deadline'], ['none', 'No deadline']], q.deadline, 'Deadline')}
+    ${companySelect('sort', [['newest', 'Newest first'], ['oldest', 'Oldest first'], ['applicants', 'Most applicants'], ['deadline', 'Nearest deadline']], q.sort || 'newest', 'Sort jobs')}
+    <button class="btn btn-primary" type="submit">Filter</button>${companyLink('Reset', '/company/jobs')}</form>
   <p class="muted">${jobs.length} job(s) found</p>${table(['Title', 'Status', 'Applicants', 'Closing (UTC)', 'Actions'], jobs.map((j) => [
     `<a href="#/company/job/${j.id}"><strong>${esc(j.title)}</strong></a><br><small class="muted">${esc(j.location || 'Location not set')} · ${esc(label(j.type))} · ${esc(label(j.workMode))}</small>${j.status === 'REJECTED' && j.rejectionReason ? `<br><small class="muted">Rejected: ${esc(j.rejectionReason)}</small>` : ''}`,
     statePill(j.status), j._count.applications, (j.closingDate ? toDateInput(j.closingDate) : '-') + closingBadge(j),

@@ -84,6 +84,46 @@ async function run() {
         assert.ok(d.jobs.every(j => j.status === 'PUBLISHED'));
     });
 
+    await test('Filter jobs by type and work mode', async () => {
+        const { jobs } = await api('/company/jobs');
+        const { jobs: filtered } = await api('/company/jobs?type=FULL_TIME&workMode=HYBRID');
+        assert.deepEqual(
+            filtered.map(j => j.id).sort((a, b) => a - b),
+            jobs.filter(j => j.type === 'FULL_TIME' && j.workMode === 'HYBRID').map(j => j.id).sort((a, b) => a - b)
+        );
+    });
+
+    await test('Sort jobs by applicant count', async () => {
+        const { jobs } = await api('/company/jobs?sort=applicants');
+        for (let i = 1; i < jobs.length; i++) {
+            assert.ok(jobs[i - 1]._count.applications >= jobs[i]._count.applications);
+        }
+    });
+
+    await test('Sort job deadlines with missing dates last', async () => {
+        const { jobs } = await api('/company/jobs?sort=deadline');
+        const keys = jobs.map(j => j.closingDate ? Date.parse(j.closingDate) : Infinity);
+        for (let i = 1; i < keys.length; i++) assert.ok(keys[i - 1] <= keys[i]);
+    });
+
+    await test('Filter jobs without a deadline', async () => {
+        const { jobs } = await api('/company/jobs');
+        const { jobs: filtered } = await api('/company/jobs?deadline=none');
+        assert.deepEqual(filtered.map(j => j.id).sort((a, b) => a - b),
+            jobs.filter(j => !j.closingDate).map(j => j.id).sort((a, b) => a - b));
+    });
+
+    await test('Closing-soon filter never includes drafts', async () => {
+        const { jobs } = await api('/company/jobs?deadline=soon&status=DRAFT');
+        assert.equal(jobs.length, 0);
+    });
+
+    await test('Invalid job filters are rejected', async () => {
+        for (const query of ['type=INVALID', 'workMode=INVALID', 'deadline=INVALID', 'sort=INVALID']) {
+            await api('/company/jobs?' + query, 'GET', undefined, 400);
+        }
+    });
+
     const ids = [];
     let jobId;
 
