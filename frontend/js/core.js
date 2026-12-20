@@ -185,6 +185,7 @@ function topNav() {
   return `<div class="nav"><div class="container navin">
     ${brandHtml()}
     <div class="navlinks">
+      <a href="#/" class="nav-home"${parseHash().path === '/' ? ' aria-current="page"' : ''}>Home</a>
       <a href="#/jobs">Jobs</a><a href="#/employers">Employers</a><a href="#/assessments">Assessments</a>
       ${u ? `<a href="#${homeFor(u)}">Dashboard</a>
         <a href="#/notifications" class="bell" title="Notifications" aria-label="Notifications">${icon('bell')}<span id="bellCount" class="badge hidden">0</span></a>
