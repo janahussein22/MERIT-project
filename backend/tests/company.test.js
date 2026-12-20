@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-const BASE = 'http://127.0.0.1:5000/api';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+let BASE = 'http://127.0.0.1:5000/api';
 
 let token;
 let passed = 0;
@@ -252,7 +257,51 @@ async function run() {
     process.exitCode = failed ? 1 : 0;
 }
 
-run().catch(error => {
-    console.error('BLOCKED:', error.message);
+// In GitHub Actions the database is seeded by the workflow, but no
+// backend process is listening on port 5000. Start an isolated test server.
+async function main() {
+    if (process.env.GITHUB_ACTIONS !== 'true') {
+        // Preserve the original local/manual mode (a running local backend).
+        return run();
+    }
+
+    // Fail closed if the workflow is not using the disposable test database.
+    assert.equal(process.env.NODE_ENV, 'test');
+    assert.equal(
+        process.env.DATABASE_URL,
+        'mysql://root:root@127.0.0.1:3306/merit_test',
+        'Company CI must use the disposable merit_test database'
+    );
+
+    const uploads = await mkdtemp(join(tmpdir(), 'merit-company-ci-'));
+    process.env.UPLOAD_DIR = uploads;
+    let server;
+    let prisma;
+    try {
+        ({ default: prisma } = await import('../src/lib/prisma.js'));
+        const { default: app } = await import('../src/app.js');
+        server = app.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        BASE = `http://127.0.0.1:${server.address().port}/api`;
+        await run();
+    } finally {
+        try {
+            if (server?.listening) {
+                await new Promise((resolve, reject) => {
+                    server.close(error => error ? reject(error) : resolve());
+                });
+            }
+        } finally {
+            try {
+                if (prisma) await prisma.$disconnect();
+            } finally {
+                await rm(uploads, { recursive: true, force: true });
+            }
+        }
+    }
+}
+
+main().catch(error => {
+    console.error('BLOCKED:', error);
     process.exitCode = 1;
 });
