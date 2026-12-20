@@ -1,4 +1,4 @@
-const assert = require('node:assert/strict');
+import assert from 'node:assert/strict';
 const BASE = 'http://127.0.0.1:5000/api';
 
 let token;
